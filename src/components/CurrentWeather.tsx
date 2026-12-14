@@ -7,10 +7,15 @@ interface CurrentWeatherProps {
   city?: string;
   t: Translations['currentWeather'];
   lang: Language;
+  temperatureUnit: 'celsius' | 'fahrenheit';
 }
 
-export const CurrentWeather = ({ data, city, t, lang }: CurrentWeatherProps) => {
+export const CurrentWeather = ({ data, city, t, lang, temperatureUnit }: CurrentWeatherProps) => {
   const { current } = data;
+  const temperatureSymbol = temperatureUnit === 'fahrenheit' ? 'F' : 'C';
+  const windUnit = temperatureUnit === 'fahrenheit' ? 'mph' : 'km/h';
+  const directions = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const windDirection = directions[Math.round(current.wind_direction_10m / 45) % directions.length];
   
   const formatTime = (timeString: string) => {
     return new Date(timeString).toLocaleTimeString('en-US', {
@@ -32,7 +37,7 @@ export const CurrentWeather = ({ data, city, t, lang }: CurrentWeatherProps) => 
             </span>
             <div>
               <div className="text-7xl font-bold text-white">
-                {Math.round(current.temperature_2m)}°
+                {Math.round(current.temperature_2m)}°{temperatureSymbol}
               </div>
               <div className="text-white/70 text-lg mt-2">
                 {getWeatherDescription(current.weather_code, lang)}
@@ -45,7 +50,7 @@ export const CurrentWeather = ({ data, city, t, lang }: CurrentWeatherProps) => 
           <div className="text-center p-4 bg-white/5 rounded-xl backdrop-blur-sm">
             <div className="text-white/60 text-sm mb-1">{t.feelsLike}</div>
             <div className="text-2xl font-semibold">
-              {Math.round(current.apparent_temperature)}°
+              {Math.round(current.apparent_temperature)}°{temperatureSymbol}
             </div>
           </div>
           
@@ -59,7 +64,15 @@ export const CurrentWeather = ({ data, city, t, lang }: CurrentWeatherProps) => 
           <div className="text-center p-4 bg-white/5 rounded-xl backdrop-blur-sm">
             <div className="text-white/60 text-sm mb-1">{t.windSpeed}</div>
             <div className="text-2xl font-semibold">
-              {Math.round(current.wind_speed_10m)} km/h
+              {Math.round(current.wind_speed_10m)} {windUnit}
+            </div>
+          </div>
+
+          <div className="text-center p-4 bg-white/5 rounded-xl backdrop-blur-sm">
+            <div className="text-white/60 text-sm mb-1">{t.windDirection}</div>
+            <div className="text-2xl font-semibold flex items-center justify-center gap-2">
+              <span aria-hidden="true" style={{ transform: `rotate(${current.wind_direction_10m}deg)` }}>↑</span>
+              <span>{windDirection}</span>
             </div>
           </div>
           

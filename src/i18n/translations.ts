@@ -4,15 +4,18 @@ export interface Translations {
   header: {
     title: string;
     subtitle: string;
+    temperatureUnit: string;
   };
   search: {
     placeholder: string;
     button: string;
+    myLocation: string;
   };
   currentWeather: {
     feelsLike: string;
     humidity: string;
     windSpeed: string;
+    windDirection: string;
     precipitation: string;
     lastUpdated: string;
   };
@@ -27,6 +30,7 @@ export interface Translations {
   errors: {
     cityNotFound: string;
     searchFailed: string;
+    locationFailed: string;
     fetchFailed: string;
     noData: string;
     retry: string;
@@ -46,15 +50,18 @@ export const translations: Record<Language, Translations> = {
     header: {
       title: 'Weather Forecast',
       subtitle: 'Powered by Open-Meteo API',
+      temperatureUnit: 'Temperature unit',
     },
     search: {
       placeholder: 'Search for a city (e.g., New York, London, Tokyo)...',
       button: '🔍 Search',
+      myLocation: '📍 My Location',
     },
     currentWeather: {
       feelsLike: 'Feels Like',
       humidity: 'Humidity',
       windSpeed: 'Wind Speed',
+      windDirection: 'Wind Direction',
       precipitation: 'Precipitation',
       lastUpdated: 'Last updated',
     },
@@ -69,6 +76,7 @@ export const translations: Record<Language, Translations> = {
     errors: {
       cityNotFound: 'City not found. Please try another search.',
       searchFailed: 'Failed to search for city. Please try again.',
+      locationFailed: 'Unable to get your location. Please check location permissions and try again.',
       fetchFailed: 'Failed to fetch weather data. Please try again.',
       noData: 'No weather data available',
       retry: 'Try Again',
@@ -86,15 +94,18 @@ export const translations: Record<Language, Translations> = {
     header: {
       title: '天气预报',
       subtitle: '由 Open-Meteo API 提供支持',
+      temperatureUnit: '温度单位',
     },
     search: {
       placeholder: '搜索城市（例如：北京、上海、东京）...',
       button: '🔍 搜索',
+      myLocation: '📍 我的位置',
     },
     currentWeather: {
       feelsLike: '体感温度',
       humidity: '湿度',
       windSpeed: '风速',
+      windDirection: '风向',
       precipitation: '降水量',
       lastUpdated: '最后更新',
     },
@@ -109,6 +120,7 @@ export const translations: Record<Language, Translations> = {
     errors: {
       cityNotFound: '未找到城市。请尝试其他搜索。',
       searchFailed: '搜索城市失败。请重试。',
+      locationFailed: '无法获取您的位置。请检查位置权限后重试。',
       fetchFailed: '获取天气数据失败。请重试。',
       noData: '无可用天气数据',
       retry: '重试',

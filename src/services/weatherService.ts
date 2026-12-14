@@ -35,11 +35,14 @@ export interface LocationData {
   city?: string;
 }
 
+export type TemperatureUnit = 'celsius' | 'fahrenheit';
+
 const WEATHER_API_BASE = 'https://api.open-meteo.com/v1/forecast';
 
 export const getWeatherData = async (
   latitude: number,
-  longitude: number
+  longitude: number,
+  temperatureUnit: TemperatureUnit = 'celsius'
 ): Promise<WeatherData> => {
   const params = new URLSearchParams({
     latitude: latitude.toString(),
@@ -68,6 +71,8 @@ export const getWeatherData = async (
     ].join(','),
     timezone: 'auto',
     forecast_days: '7',
+    temperature_unit: temperatureUnit,
+    wind_speed_unit: temperatureUnit === 'fahrenheit' ? 'mph' : 'kmh',
   });
 
   const response = await fetch(`${WEATHER_API_BASE}?${params}`);

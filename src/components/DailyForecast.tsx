@@ -7,9 +7,10 @@ interface DailyForecastProps {
   t: Translations['forecast']['daily'];
   tDays: Translations['days'];
   lang: Language;
+  temperatureUnit: 'celsius' | 'fahrenheit';
 }
 
-export const DailyForecast = ({ data, t, tDays, lang }: DailyForecastProps) => {
+export const DailyForecast = ({ data, t, tDays, lang, temperatureUnit }: DailyForecastProps) => {
   const { daily } = data;
   
   const forecast = daily.time.map((time, index) => ({
@@ -77,10 +78,10 @@ export const DailyForecast = ({ data, t, tDays, lang }: DailyForecastProps) => {
               
               <div className="flex items-center gap-2">
                 <div className="text-white font-semibold text-lg">
-                  {Math.round(day.maxTemp)}°
+                  {Math.round(day.maxTemp)}°{temperatureUnit === 'fahrenheit' ? 'F' : 'C'}
                 </div>
                 <div className="text-white/50 text-lg">
-                  {Math.round(day.minTemp)}°
+                  {Math.round(day.minTemp)}°{temperatureUnit === 'fahrenheit' ? 'F' : 'C'}
                 </div>
               </div>
 

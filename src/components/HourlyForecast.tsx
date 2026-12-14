@@ -5,9 +5,10 @@ import type { Translations } from '../i18n/translations';
 interface HourlyForecastProps {
   data: WeatherData;
   t: Translations['forecast']['hourly'];
+  temperatureUnit: 'celsius' | 'fahrenheit';
 }
 
-export const HourlyForecast = ({ data, t }: HourlyForecastProps) => {
+export const HourlyForecast = ({ data, t, temperatureUnit }: HourlyForecastProps) => {
   const { hourly } = data;
   
   // Show next 24 hours
@@ -44,7 +45,7 @@ export const HourlyForecast = ({ data, t }: HourlyForecastProps) => {
               </div>
               
               <div className="text-white text-xl font-semibold mb-2">
-                {Math.round(hour.temperature)}°
+                {Math.round(hour.temperature)}°{temperatureUnit === 'fahrenheit' ? 'F' : 'C'}
               </div>
               
               <div className="text-blue-200 text-sm flex items-center gap-1">
