@@ -11,6 +11,9 @@ export interface WeatherData {
     weather_code: number;
     wind_speed_10m: number;
     wind_direction_10m: number;
+    is_day: number;
+    us_aqi?: number;
+    pm2_5?: number;
   };
   hourly: {
     time: string[];
@@ -38,6 +41,7 @@ export interface LocationData {
 export type TemperatureUnit = 'celsius' | 'fahrenheit';
 
 const WEATHER_API_BASE = 'https://api.open-meteo.com/v1/forecast';
+const AIR_QUALITY_API_BASE = 'https://air-quality-api.open-meteo.com/v1/air-quality';
 
 export const getWeatherData = async (
   latitude: number,
@@ -55,6 +59,7 @@ export const getWeatherData = async (
       'weather_code',
       'wind_speed_10m',
       'wind_direction_10m',
+      'is_day',
     ].join(','),
     hourly: [
       'temperature_2m',
@@ -81,7 +86,27 @@ export const getWeatherData = async (
     throw new Error('Failed to fetch weather data');
   }
 
-  return response.json();
+  const weatherData = await response.json();
+
+  // Fetch air quality data (non-blocking)
+  try {
+    const aqiParams = new URLSearchParams({
+      latitude: latitude.toString(),
+      longitude: longitude.toString(),
+      current: ['us_aqi', 'pm2_5'].join(','),
+      timezone: 'auto',
+    });
+    const aqiResponse = await fetch(`${AIR_QUALITY_API_BASE}?${aqiParams}`);
+    if (aqiResponse.ok) {
+      const aqiData = await aqiResponse.json();
+      weatherData.current.us_aqi = aqiData.current?.us_aqi;
+      weatherData.current.pm2_5 = aqiData.current?.pm2_5;
+    }
+  } catch {
+    // Silently ignore AQI fetch failures
+  }
+
+  return weatherData;
 };
 
 export const getCurrentLocation = (): Promise<LocationData> => {
@@ -117,9 +142,13 @@ export const getWeatherDescription = (code: number, lang: 'en' | 'zh' = 'en'): s
     51: { en: 'Light drizzle', zh: '毛毛细雨' },
     53: { en: 'Moderate drizzle', zh: '中等细雨' },
     55: { en: 'Dense drizzle', zh: '浓密细雨' },
+    56: { en: 'Light freezing drizzle', zh: '冻毛毛雨' },
+    57: { en: 'Dense freezing drizzle', zh: '冻浓毛毛雨' },
     61: { en: 'Slight rain', zh: '小雨' },
     63: { en: 'Moderate rain', zh: '中雨' },
     65: { en: 'Heavy rain', zh: '大雨' },
+    66: { en: 'Light freezing rain', zh: '冻小雨' },
+    67: { en: 'Heavy freezing rain', zh: '冻大雨' },
     71: { en: 'Slight snow', zh: '小雪' },
     73: { en: 'Moderate snow', zh: '中雪' },
     75: { en: 'Heavy snow', zh: '大雪' },
@@ -143,10 +172,47 @@ export const getWeatherIcon = (code: number): string => {
   if (code === 0) return '☀️';
   if (code <= 3) return '⛅';
   if (code <= 48) return '🌫️';
-  if (code <= 55) return '🌦️';
-  if (code <= 65) return '🌧️';
+  if (code <= 57) return '🌦️';
+  if (code <= 67) return '🌧️';
   if (code <= 77) return '❄️';
   if (code <= 82) return '🌧️';
   if (code <= 86) return '🌨️';
   return '⛈️';
+};
+
+export const getAQICategory = (aqi: number, lang: 'en' | 'zh' = 'en'): { label: string; color: string } => {
+  if (aqi <= 50) return { label: lang === 'zh' ? '优' : 'Good', color: 'text-green-400' };
+  if (aqi <= 100) return { label: lang === 'zh' ? '良' : 'Moderate', color: 'text-yellow-400' };
+  if (aqi <= 150) return { label: lang === 'zh' ? '对敏感人群不健康' : 'Unhealthy for Sensitive Groups', color: 'text-orange-400' };
+  if (aqi <= 200) return { label: lang === 'zh' ? '不健康' : 'Unhealthy', color: 'text-red-400' };
+  if (aqi <= 300) return { label: lang === 'zh' ? '非常不健康' : 'Very Unhealthy', color: 'text-purple-400' };
+  return { label: lang === 'zh' ? '危险' : 'Hazardous', color: 'text-red-600 dark:text-red-400' };
+};
+
+export const getBackgroundClass = (weatherCode: number, isDay: number): string => {
+  const isDaytime = isDay === 1;
+  
+  if (weatherCode === 0) {
+    return isDaytime ? 'bg-gradient-to-br from-blue-400 via-blue-600 to-indigo-800' : 'bg-gradient-to-br from-indigo-900 via-blue-900 to-slate-900';
+  }
+  if (weatherCode <= 3) {
+    return isDaytime ? 'bg-gradient-to-br from-blue-300 via-blue-500 to-indigo-700' : 'bg-gradient-to-br from-indigo-800 via-blue-800 to-slate-900';
+  }
+  if (weatherCode <= 48) {
+    return isDaytime ? 'bg-gradient-to-br from-slate-400 via-slate-500 to-slate-700' : 'bg-gradient-to-br from-slate-700 via-slate-800 to-slate-900';
+  }
+  if (weatherCode <= 57 || weatherCode <= 67) {
+    return isDaytime ? 'bg-gradient-to-br from-blue-500 via-blue-700 to-indigo-800' : 'bg-gradient-to-br from-indigo-900 via-blue-900 to-slate-900';
+  }
+  if (weatherCode <= 77) {
+    return isDaytime ? 'bg-gradient-to-br from-blue-200 via-blue-400 to-indigo-700' : 'bg-gradient-to-br from-indigo-800 via-blue-700 to-slate-900';
+  }
+  if (weatherCode <= 82) {
+    return isDaytime ? 'bg-gradient-to-br from-blue-500 via-blue-700 to-indigo-800' : 'bg-gradient-to-br from-indigo-900 via-blue-900 to-slate-900';
+  }
+  if (weatherCode <= 86) {
+    return isDaytime ? 'bg-gradient-to-br from-blue-200 via-blue-400 to-indigo-700' : 'bg-gradient-to-br from-indigo-800 via-blue-700 to-slate-900';
+  }
+  // Thunderstorm
+  return isDaytime ? 'bg-gradient-to-br from-purple-500 via-purple-700 to-indigo-900' : 'bg-gradient-to-br from-purple-900 via-indigo-900 to-slate-900';
 };

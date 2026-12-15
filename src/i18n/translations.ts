@@ -18,14 +18,23 @@ export interface Translations {
     windDirection: string;
     precipitation: string;
     lastUpdated: string;
+    airQuality: string;
+    aqi: string;
+    pm25: string;
   };
   forecast: {
     hourly: string;
     daily: string;
+    temperatureChart: string;
+    minTemp: string;
+    maxTemp: string;
   };
   footer: {
     dataProvider: string;
     refresh: string;
+    attribution: string;
+    openMeteo: string;
+    openStreetMap: string;
   };
   errors: {
     cityNotFound: string;
@@ -42,6 +51,18 @@ export interface Translations {
   days: {
     today: string;
     tomorrow: string;
+  };
+  share: {
+    button: string;
+    copied: string;
+  };
+  aqiCategories: {
+    good: string;
+    moderate: string;
+    unhealthyForSensitive: string;
+    unhealthy: string;
+    veryUnhealthy: string;
+    hazardous: string;
   };
 }
 
@@ -64,14 +85,23 @@ export const translations: Record<Language, Translations> = {
       windDirection: 'Wind Direction',
       precipitation: 'Precipitation',
       lastUpdated: 'Last updated',
+      airQuality: 'Air Quality',
+      aqi: 'US AQI',
+      pm25: 'PM2.5',
     },
     forecast: {
       hourly: 'Hourly Forecast',
       daily: '7-Day Forecast',
+      temperatureChart: 'Temperature Chart',
+      minTemp: 'Min',
+      maxTemp: 'Max',
     },
     footer: {
       dataProvider: 'Data provided by Open-Meteo.com',
       refresh: '🔄 Refresh Data',
+      attribution: 'Weather data by',
+      openMeteo: 'Open-Meteo',
+      openStreetMap: 'OpenStreetMap contributors',
     },
     errors: {
       cityNotFound: 'City not found. Please try another search.',
@@ -88,6 +118,18 @@ export const translations: Record<Language, Translations> = {
     days: {
       today: 'Today',
       tomorrow: 'Tomorrow',
+    },
+    share: {
+      button: '🔗 Share',
+      copied: 'Link copied to clipboard!',
+    },
+    aqiCategories: {
+      good: 'Good',
+      moderate: 'Moderate',
+      unhealthyForSensitive: 'Unhealthy for Sensitive Groups',
+      unhealthy: 'Unhealthy',
+      veryUnhealthy: 'Very Unhealthy',
+      hazardous: 'Hazardous',
     },
   },
   zh: {
@@ -108,14 +150,23 @@ export const translations: Record<Language, Translations> = {
       windDirection: '风向',
       precipitation: '降水量',
       lastUpdated: '最后更新',
+      airQuality: '空气质量',
+      aqi: '美国 AQI',
+      pm25: 'PM2.5',
     },
     forecast: {
       hourly: '每小时预报',
       daily: '7天预报',
+      temperatureChart: '温度图表',
+      minTemp: '最低',
+      maxTemp: '最高',
     },
     footer: {
       dataProvider: '数据由 Open-Meteo.com 提供',
       refresh: '🔄 刷新数据',
+      attribution: '天气数据由',
+      openMeteo: 'Open-Meteo',
+      openStreetMap: 'OpenStreetMap 贡献者',
     },
     errors: {
       cityNotFound: '未找到城市。请尝试其他搜索。',
@@ -132,6 +183,18 @@ export const translations: Record<Language, Translations> = {
     days: {
       today: '今天',
       tomorrow: '明天',
+    },
+    share: {
+      button: '🔗 分享',
+      copied: '链接已复制到剪贴板！',
+    },
+    aqiCategories: {
+      good: '优',
+      moderate: '良',
+      unhealthyForSensitive: '对敏感人群不健康',
+      unhealthy: '不健康',
+      veryUnhealthy: '非常不健康',
+      hazardous: '危险',
     },
   },
 };

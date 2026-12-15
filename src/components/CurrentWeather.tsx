@@ -1,5 +1,5 @@
 import type { WeatherData } from '../services/weatherService';
-import { getWeatherDescription, getWeatherIcon } from '../services/weatherService';
+import { getWeatherDescription, getWeatherIcon, getAQICategory } from '../services/weatherService';
 import type { Translations, Language } from '../i18n/translations';
 
 interface CurrentWeatherProps {
@@ -23,6 +23,9 @@ export const CurrentWeather = ({ data, city, t, lang, temperatureUnit }: Current
       minute: '2-digit',
     });
   };
+
+  const showAQI = current.us_aqi !== undefined && current.us_aqi !== null;
+  const aqiCategory = showAQI ? getAQICategory(current.us_aqi!, lang) : null;
 
   return (
     <div className="glass-card p-8 mb-6 animate-fade-in">
@@ -83,6 +86,23 @@ export const CurrentWeather = ({ data, city, t, lang, temperatureUnit }: Current
             </div>
           </div>
         </div>
+
+        {showAQI && aqiCategory && (
+          <div className="mt-6 p-4 bg-white/5 rounded-xl backdrop-blur-sm border border-white/10 animate-slide-up">
+            <div className="text-white/60 text-sm mb-2">{t.airQuality}</div>
+            <div className="flex flex-wrap items-center justify-center gap-4">
+              <div className="flex items-center gap-2">
+                <span className="text-white/60 text-sm">{t.aqi}</span>
+                <span className={`text-2xl font-bold ${aqiCategory.color}`}>{current.us_aqi}</span>
+                <span className={`text-lg font-medium ${aqiCategory.color}`}>{aqiCategory.label}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-white/60 text-sm">{t.pm25}</span>
+                <span className="text-2xl font-bold text-white">{current.pm2_5?.toFixed(1)} µg/m³</span>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="mt-6 text-white/60 text-sm text-center md:text-left">
