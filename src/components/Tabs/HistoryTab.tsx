@@ -280,9 +280,9 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
   const fileBase = `weather-${slug(city)}-${range?.start ?? ''}-${range?.end ?? ''}`;
 
   const handleDownloadCsv = useCallback(() => {
-    if (!chartPoints.length) return;
+    if (!data?.length) return;
     const headers = ['date', 'temp_max_c', 'temp_mean_c', 'temp_min_c', 'rh_max_pct', 'rh_mean_pct', 'rh_min_pct', 'precip_mm', 'wind_max_kmh'];
-    const rows = chartPoints.map((d) => [
+    const rows = data.map((d) => [
       d.date,
       d.tempMax.toFixed(1),
       d.tempMean.toFixed(1),
@@ -294,25 +294,25 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
       d.windMax.toFixed(1),
     ].join(','));
     downloadFile([headers.join(','), ...rows].join('\n'), 'text/csv', `${fileBase}.csv`);
-  }, [chartPoints, fileBase]);
+  }, [data, fileBase]);
 
   const handleDownloadJson = useCallback(() => {
-    if (!chartPoints.length) return;
+    if (!data?.length) return;
     const payload = {
       city,
       unit: 'metric',
       start_date: range?.start,
       end_date: range?.end,
       source: 'Open-Meteo archive (ERA5 reanalysis)',
-      daily: chartPoints,
+      daily: data,
     };
     downloadFile(JSON.stringify(payload, null, 2), 'application/json', `${fileBase}.json`);
-  }, [chartPoints, city, range, fileBase]);
+  }, [data, city, range, fileBase]);
 
   const handleCopySummary = async () => {
     const s = summary;
     if (!s || !range) return;
-    const n = chartPoints.length;
+    const n = data?.length ?? 0;
     const lines: string[] = [];
     lines.push(t.summary.title);
     lines.push(city);
