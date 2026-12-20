@@ -87,16 +87,16 @@ const TrendChart = ({ points, symbol }: { points: TrendPoint[]; symbol: string }
         aria-label="Temperature trend"
       >
         <defs>
-          <linearGradient id="trendRangeGrad" x1="0" y1="0" x2="1" y2="0">
+          <linearGradient id="trendRangeGrad" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#ffd97a" />
             <stop offset="100%" stopColor="#8fd8f2" />
           </linearGradient>
         </defs>
 
         <g stroke="white" strokeOpacity="0.08" strokeWidth="1">
-          <line x1={paddingLeft} y1={paddingTop} x2={paddingLeft + chartWidth - paddingRight} y2={paddingTop} />
-          <line x1={paddingLeft} y1={midY} x2={paddingLeft + chartWidth - paddingRight} y2={midY} />
-          <line x1={paddingLeft} y1={plotBottom} x2={paddingLeft + chartWidth - paddingRight} y2={plotBottom} />
+          <line x1={paddingLeft} y1={paddingTop} x2={chartWidth - paddingRight} y2={paddingTop} />
+          <line x1={paddingLeft} y1={midY} x2={chartWidth - paddingRight} y2={midY} />
+          <line x1={paddingLeft} y1={plotBottom} x2={chartWidth - paddingRight} y2={plotBottom} />
         </g>
 
         <g fontSize="10" fill="white" fillOpacity="0.5" fontFamily="system-ui" textAnchor="end">
@@ -111,9 +111,10 @@ const TrendChart = ({ points, symbol }: { points: TrendPoint[]; symbol: string }
           </text>
         </g>
 
-        {/* High/low range band */}
+        {/* High/low range band: max curve left→right then min curve right→left (reversed) so the
+             path is one simple, non-self-intersecting region. */}
         <path
-          d={`M ${maxPts.map((p) => `${p.x} ${p.y}`).join(' L ')} L ${minPts.map((p) => `${p.x} ${p.y}`).join(' L ')} Z`}
+          d={`M ${maxPts.map((p) => `${p.x} ${p.y}`).join(' L ')} L ${minPts.slice().reverse().map((p) => `${p.x} ${p.y}`).join(' L ')} Z`}
           fill="url(#trendRangeGrad)"
           stroke="none"
         />
@@ -175,13 +176,15 @@ export const PastTenDays = ({ lat, lon, unit, lang, activeTab, t }: PastTenDaysP
     setLoading(true);
     try {
       setError(null);
-      setData(await getPastDaysData(lat, lon, unit));
+      // Always fetch Celsius from the API and convert once in the component for display.
+      // Fetching with `unit` and converting again would double-convert Fahrenheit values.
+      setData(await getPastDaysData(lat, lon, 'celsius'));
     } catch {
       setError(t.error);
     } finally {
       setLoading(false);
     }
-  }, [lat, lon, unit, t.error]);
+  }, [lat, lon, t.error]);
 
   useEffect(() => {
     if (activeTab !== 'past10') return;
