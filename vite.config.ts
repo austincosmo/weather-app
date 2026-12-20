@@ -27,8 +27,38 @@ function serviceWorkerBuildPlugin(): Plugin {
   }
 }
 
+
+// Curated city photos are stored as base64 text in src/cities/*.jpg.b64
+// (the GitHub snapshot push used for this repo cannot carry binary files)
+// and decoded here into dist/cities/*.jpg at build time, so both Phoenix
+// and Amplify serve them as plain static files at /cities/<slug>.jpg.
+function cityPhotosPlugin(): Plugin {
+  return {
+    name: 'weather-city-photos',
+    apply: 'build',
+    async generateBundle() {
+      const dir = path.resolve(__dirname, 'src/cities')
+      let files: string[] = []
+      try {
+        files = await fs.readdir(dir)
+      } catch {
+        return
+      }
+      for (const file of files) {
+        if (!file.endsWith('.jpg.b64')) continue
+        const b64 = await fs.readFile(path.join(dir, file), 'utf-8')
+        this.emitFile({
+          type: 'asset',
+          fileName: `cities/${file.replace(/\.b64$/, '')}`,
+          source: Buffer.from(b64.replace(/\s/g, ''), 'base64'),
+        })
+      }
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), serviceWorkerBuildPlugin()],
+  plugins: [react(), serviceWorkerBuildPlugin(), cityPhotosPlugin()],
   server: {
     host: true, // Listen on all addresses including LAN and public
     port: 5173,

@@ -1,5 +1,18 @@
 import { useEffect, useState } from 'react';
 
+/** Curated static photos in public/cities/ (Wikimedia Commons), served by
+ *  whichever host serves the app (Phoenix or Amplify) so the Amplify
+ *  deployment is standalone. Other cities fall back to the Phoenix proxy. */
+const STATIC_CITIES = new Set([
+  'shanghai', 'beijing', 'shenzhen', 'guangzhou', 'chengdu', 'hangzhou',
+  'xian', 'chongqing', 'wuhan', 'nanjing', 'hong-kong', 'taipei', 'tokyo',
+  'seoul', 'singapore', 'bangkok', 'london', 'paris', 'new-york',
+  'los-angeles', 'san-francisco', 'sydney',
+]);
+
+const citySlug = (city: string) =>
+  city.split(',')[0].trim().toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
 interface CityPhotoProps {
   /** Display name, e.g. "Beijing, China" or "San Jose". */
   city: string;
@@ -18,6 +31,12 @@ interface CityPhotoProps {
 export const CityPhoto = ({ city, credit, onShownChange }: CityPhotoProps) => {
   const [loaded, setLoaded] = useState(false);
   const [visible, setVisible] = useState(true);
+  const slug = citySlug(city);
+  const [src, setSrc] = useState(
+    STATIC_CITIES.has(slug)
+      ? `/cities/${slug}.jpg`
+      : `https://weather.digitalenergy.work/city-photo?name=${encodeURIComponent(city)}`,
+  );
 
   useEffect(() => {
     onShownChange?.(visible);
@@ -31,12 +50,18 @@ export const CityPhoto = ({ city, credit, onShownChange }: CityPhotoProps) => {
         <div className="absolute inset-0 bg-white/15 backdrop-blur-sm animate-pulse" aria-hidden="true" />
       )}
       <img
-        src={`https://weather.digitalenergy.work/city-photo?name=${encodeURIComponent(city)}`}
+        src={src}
         alt={city}
         loading="lazy"
         className="absolute inset-0 w-full h-full object-cover"
         onLoad={() => setLoaded(true)}
-        onError={() => setVisible(false)}
+        onError={() => {
+          if (src.startsWith('/cities/')) {
+            setSrc(`https://weather.digitalenergy.work/city-photo?name=${encodeURIComponent(city)}`);
+          } else {
+            setVisible(false);
+          }
+        }}
       />
       {loaded && (
         <>
