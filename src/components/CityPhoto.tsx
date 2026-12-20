@@ -106,7 +106,6 @@ export const CityPhoto = ({ city, credit, onShownChange }: CityPhotoProps) => {
       .catch(() => {
         if (cancelled || requestId !== latestRequest.current) return;
         photoCache.set(city, null);
-        writeStoredPhoto(city, null);
         setLoading(false);
         setVisible(false);
       });
@@ -119,7 +118,6 @@ export const CityPhoto = ({ city, credit, onShownChange }: CityPhotoProps) => {
   const handleError = () => {
     // Hide the card on broken image and remember the miss so it is not retried.
     photoCache.set(city, null);
-    writeStoredPhoto(city, null);
     setVisible(false);
   };
 

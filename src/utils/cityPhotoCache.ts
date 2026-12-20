@@ -2,7 +2,7 @@
 // Maps city name -> thumbnail URL, or null when no photo exists.
 export const photoCache = new Map<string, string | null>();
 
-const storageKey = (name: string) => `city-photo3:${name}`;
+const storageKey = (name: string) => `city-photo4:${name}`;
 
 /** Reads a cached photo URL from memory or localStorage. undefined when never looked up. */
 export const readStoredPhoto = (name: string): string | null | undefined => {

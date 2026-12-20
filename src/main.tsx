@@ -13,7 +13,7 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 
   const updateServiceWorker = async () => {
     try {
-      const registration = await navigator.serviceWorker.register('/sw.js')
+      const registration = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
       // Ask the browser to check for a new service worker on every load and
       // every time the tab becomes visible, so deploys are picked up promptly.
       await registration.update()
