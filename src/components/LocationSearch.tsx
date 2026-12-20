@@ -60,24 +60,24 @@ export const LocationSearch = ({ onLocationSelect, onCurrentLocation, t, lang }:
   };
 
   return (
-    <div className="glass-card p-4 mb-6">
-      <form onSubmit={handleSubmit} className="flex gap-3">
-        <div className="relative flex-1">
+    <div className="w-full max-w-md animate-fade-in stagger-2">
+      <form onSubmit={handleSubmit} className="flex gap-2">
+        <div className="relative flex-1 min-w-0">
           <input
             type="text"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={t.placeholder}
-            className="w-full px-4 py-3 bg-white/10 border border-white/30 rounded-xl text-white placeholder-white/60 focus:outline-none focus:ring-2 focus:ring-white/50 focus:border-transparent backdrop-blur-sm"
+            className="w-full px-4 py-3.5 bg-white/10 border border-white/20 rounded-full text-white placeholder-white/60 focus:outline-none focus:ring-2 focus:ring-white/50 focus:border-transparent backdrop-blur-md"
           />
           {suggestions.length > 0 && (
-            <ul className="absolute z-10 w-full mt-2 overflow-hidden rounded-xl border border-white/20 bg-slate-900/95 text-left shadow-xl backdrop-blur-md">
+            <ul className="absolute z-10 w-full mt-1 overflow-hidden rounded-2xl border border-white/20 bg-slate-900/95 text-left shadow-xl backdrop-blur-md">
               {suggestions.map((location) => (
                 <li key={`${location.lat}-${location.lon}`}>
                   <button
                     type="button"
                     onClick={() => selectLocation(location)}
-                    className="w-full px-4 py-3 text-left text-sm text-white hover:bg-white/15 transition-colors"
+                    className="w-full px-4 py-3 text-left text-sm text-white hover:bg-white/10 transition-colors"
                   >
                     {location.display_name}
                   </button>
@@ -88,16 +88,18 @@ export const LocationSearch = ({ onLocationSelect, onCurrentLocation, t, lang }:
         </div>
         <button
           type="submit"
-          className="px-6 py-3 bg-white/20 hover:bg-white/30 text-white rounded-xl font-semibold transition-all duration-300 hover:scale-105 backdrop-blur-sm whitespace-nowrap"
+          className="glass-btn w-[44px] h-[44px] flex items-center justify-center"
+          aria-label={t.button}
         >
-          {t.button}
+          ⟶
         </button>
         <button
           type="button"
           onClick={onCurrentLocation}
-          className="px-4 py-3 bg-white/20 hover:bg-white/30 text-white rounded-xl font-semibold transition-all duration-300 hover:scale-105 backdrop-blur-sm whitespace-nowrap"
+          className="glass-btn w-[44px] h-[44px] flex items-center justify-center"
+          aria-label={t.myLocation}
         >
-          {t.myLocation}
+          ⌖
         </button>
       </form>
     </div>

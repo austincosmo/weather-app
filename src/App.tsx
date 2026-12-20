@@ -1,12 +1,16 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import type { TemperatureUnit, WeatherData, LocationData } from './services/weatherService';
-import { getCurrentLocation, getWeatherData, getBackgroundClass } from './services/weatherService';
-import { CurrentWeather } from './components/CurrentWeather';
+import { getCurrentLocation, getWeatherData, getWeatherDescription, getAQICategory } from './services/weatherService';
 import { HourlyForecast } from './components/HourlyForecast';
 import { DailyForecast } from './components/DailyForecast';
 import { Loading } from './components/Loading';
 import { ErrorDisplay } from './components/ErrorDisplay';
 import { LocationSearch } from './components/LocationSearch';
+import { WeatherIcon } from './components/WeatherIcon';
+import { TabBar } from './components/Tabs/TabBar';
+import { PastTenDays } from './components/Tabs/PastTenDays';
+import { HistoryTab } from './components/Tabs/HistoryTab';
+import type { TabId } from './components/Tabs/TabBar';
 import { translations } from './i18n/translations';
 import type { Language, Translations } from './i18n/translations';
 
@@ -52,6 +56,24 @@ const updateUrl = (location: SelectedLocation, lang: Language, unit: Temperature
   window.history.replaceState({}, '', newUrl);
 };
 
+// Map WMO code + day/night to a background condition key
+const bgCondition = (code: number, isDay: number): string => {
+  const daytime = isDay === 1;
+  if (code === 0) return daytime ? 'bg-clear-day' : 'bg-clear-night';
+  if (code <= 3) return 'bg-cloudy';
+  if (code <= 48) return 'bg-fog';
+  if (code <= 57 || code <= 67 || code <= 82) return 'bg-rain';
+  if (code <= 86) return 'bg-snow';
+  return 'bg-thunderstorm';
+};
+
+// Map WMO code to rain/snow overlay
+const weatherOverlay = (code: number): 'rain' | 'snow' | 'none' => {
+  if (code <= 57 || code <= 67 || code <= 82) return 'rain';
+  if (code <= 86) return 'snow';
+  return 'none';
+};
+
 function App() {
   const urlParams = useMemo(() => parseUrlParams(), []);
   const initialLocation: SelectedLocation = useMemo(() => {
@@ -66,16 +88,20 @@ function App() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
+  const [errorDismissed, setErrorDismissed] = useState(false);
   const [location, setLocation] = useState<SelectedLocation>(initialLocation);
   const [lang, setLang] = useState<Language>(() => urlParams.lang ?? (localStorage.getItem(STORAGE_KEYS.language) === 'zh' ? 'zh' : 'en'));
   const [temperatureUnit, setTemperatureUnit] = useState<TemperatureUnit>(() => urlParams.unit ?? (localStorage.getItem(STORAGE_KEYS.unit) === 'fahrenheit' ? 'fahrenheit' : 'celsius'));
+  const [activeTab, setActiveTab] = useState<TabId>('forecast');
 
   const t: Translations = translations[lang];
   const fetchFailedMessage = useRef(t.errors.fetchFailed);
   fetchFailedMessage.current = t.errors.fetchFailed;
   const city = location.name ?? (lang === 'zh' ? '圣何塞' : 'San Jose');
 
-  const backgroundClass = weatherData?.current ? getBackgroundClass(weatherData.current.weather_code, weatherData.current.is_day) : 'bg-gradient-to-br from-blue-900 via-blue-700 to-cyan-500';
+  const bgClass = weatherData?.current ? bgCondition(weatherData.current.weather_code, weatherData.current.is_day) : 'bg-clear-day';
+  const overlay = weatherData?.current ? weatherOverlay(weatherData.current.weather_code) : 'none';
+  const isClearNight = weatherData?.current ? weatherData.current.weather_code === 0 && weatherData.current.is_day === 0 : false;
 
   const fetchWeather = useCallback(async (latitude: number, longitude: number, unit: TemperatureUnit, isRefresh = false) => {
     try {
@@ -85,6 +111,7 @@ function App() {
         setLoading(true);
       }
       setError(null);
+      setErrorDismissed(false);
       setWeatherData(await getWeatherData(latitude, longitude, unit));
     } catch {
       setError(fetchFailedMessage.current);
@@ -97,6 +124,13 @@ function App() {
   useEffect(() => {
     fetchWeather(location.latitude, location.longitude, temperatureUnit);
   }, [fetchWeather, location.latitude, location.longitude, temperatureUnit]);
+
+  // Auto-dismiss the location error banner after ~8 seconds; manual dismissal remains available.
+  useEffect(() => {
+    if (!locationError) return;
+    const timer = setTimeout(() => setLocationError(null), 8000);
+    return () => clearTimeout(timer);
+  }, [locationError]);
 
   useEffect(() => { localStorage.setItem(STORAGE_KEYS.location, JSON.stringify(location)); updateUrl(location, lang, temperatureUnit); }, [location, lang, temperatureUnit]);
   useEffect(() => { localStorage.setItem(STORAGE_KEYS.language, lang); updateUrl(location, lang, temperatureUnit); }, [lang, location, temperatureUnit]);
@@ -132,7 +166,6 @@ function App() {
       await navigator.clipboard.writeText(window.location.href);
       alert(t.share.copied);
     } catch {
-      // Fallback for older browsers
       const textArea = document.createElement('textarea');
       textArea.value = window.location.href;
       document.body.appendChild(textArea);
@@ -147,50 +180,304 @@ function App() {
   if (error && !weatherData) return <ErrorDisplay message={error} onRetry={handleRefresh} t={t.errors} />;
   if (!weatherData) return <ErrorDisplay message={t.errors.noData} onRetry={handleRefresh} t={t.errors} />;
 
+  const { current } = weatherData;
+  const temperatureSymbol = temperatureUnit === 'fahrenheit' ? 'F' : 'C';
+  const todayStr = current.time.slice(0, 10);
+  const windUnit = temperatureUnit === 'fahrenheit' ? 'mph' : 'km/h';
+  const tempStr = Math.round(current.temperature_2m).toString();
+  const high = Math.round(weatherData.daily.temperature_2m_max[0]);
+  const low = Math.round(weatherData.daily.temperature_2m_min[0]);
+
   return (
-    <div className={`min-h-screen p-4 md:p-8 transition-all duration-1000 ease-in-out ${backgroundClass}`}>
-      <div className="max-w-7xl mx-auto">
-        <div className="flex justify-end gap-3 mb-4">
-          <div className="flex gap-2 bg-white/10 p-1 rounded-xl backdrop-blur-md" aria-label={t.header.temperatureUnit}>
-            {(['celsius', 'fahrenheit'] as const).map((unit) => <button key={unit} onClick={() => setTemperatureUnit(unit)} className={`px-3 py-1 rounded-lg text-sm font-semibold transition-all duration-300 ${temperatureUnit === unit ? 'bg-white/20 text-white shadow-lg' : 'text-white/60 hover:text-white'}`}>°{unit === 'celsius' ? 'C' : 'F'}</button>)}
-          </div>
-          <div className="flex gap-2 bg-white/10 p-1 rounded-xl backdrop-blur-md">
-            <button onClick={() => setLang('en')} className={`px-3 py-1 rounded-lg text-sm font-semibold transition-all duration-300 ${lang === 'en' ? 'bg-white/20 text-white shadow-lg' : 'text-white/60 hover:text-white'}`}>EN</button>
-            <button onClick={() => setLang('zh')} className={`px-3 py-1 rounded-lg text-sm font-semibold transition-all duration-300 ${lang === 'zh' ? 'bg-white/20 text-white shadow-lg' : 'text-white/60 hover:text-white'}`}>中文</button>
-          </div>
-          <button onClick={handleShare} className="px-4 py-2 bg-white/10 hover:bg-white/20 rounded-xl font-semibold transition-all duration-300 hover:scale-105 backdrop-blur-md text-white/90" aria-label={t.share.button}>
-            {t.share.button}
-          </button>
+    <div className="min-h-screen relative overflow-x-hidden">
+      {/* Atmospheric background blobs */}
+      <div className="background-blobs">
+        <div className="blob w-96 h-96 bg-blue-500 top-[-10%] left-[-10%]"></div>
+        <div className="blob w-[70px] h-[70px] bg-purple-500 bottom-[20%] right-[10%] animation-delay-1000"></div>
+        <div className="blob w-64 h-64 bg-indigo-500 top-[40%] left-[60%] animation-delay-2000"></div>
+      </div>
+
+      {/* Grain/noise texture */}
+      <div className="grain" />
+
+      {/* Weather overlays */}
+      {overlay === 'rain' && (
+        <div className="rain-overlay" aria-hidden="true">
+          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].map((i) => (
+            <div
+              key={i}
+              className="rain-drop"
+              style={{
+                left: `${(i * 7) % 100}%`,
+                animationDelay: `-${i * 0.5}s`,
+                animationDuration: `${0.6 + (i % 5) * 0.2}s`,
+                opacity: 0.3 + (i % 3) * 0.1,
+              }}
+            />
+          ))}
         </div>
-        <header className="text-center mb-8"><h1 className="text-5xl md:text-6xl font-bold text-white mb-2 drop-shadow-lg">{t.header.title}</h1></header>
-        <main>
-          <LocationSearch onLocationSelect={handleLocationSelect} onCurrentLocation={handleCurrentLocation} t={t.search} lang={lang} />
-          {locationError && <p role="alert" className="mb-6 rounded-xl bg-red-500/20 px-4 py-3 text-center text-white">{locationError}</p>}
-          {(error || refreshing) && weatherData && (
-            <p role="alert" className="mb-6 rounded-xl bg-yellow-500/20 px-4 py-3 text-center text-yellow-200 flex items-center justify-center gap-2">
-              <span className="animate-spin">⟳</span>
-              {error || t.loading.subtitle}
-            </p>
-          )}
-          <CurrentWeather data={weatherData} city={city} t={t.currentWeather} lang={lang} temperatureUnit={temperatureUnit} />
-          <HourlyForecast data={weatherData} t={t.forecast.hourly} temperatureUnit={temperatureUnit} lang={lang} />
-          <DailyForecast data={weatherData} t={t.forecast.daily} tDays={t.days} lang={lang} temperatureUnit={temperatureUnit} />
-        </main>
-        <footer className="text-center mt-12 text-white/60 text-sm">
-          <p className="mb-2">
-            {t.footer.attribution} <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" className="underline hover:text-white">{t.footer.openMeteo}</a> • <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="underline hover:text-white">{t.footer.openStreetMap}</a>
-          </p>
-          <button onClick={handleRefresh} className="mt-4 px-4 py-2 bg-white/10 hover:bg-white/20 rounded-lg transition-all duration-300 hover:scale-105" disabled={refreshing}>
-            {refreshing ? (
-              <span className="flex items-center gap-2"><span className="animate-spin">⟳</span> {t.loading.subtitle}</span>
-            ) : (
-              t.footer.refresh
+      )}
+      {overlay === 'snow' && (
+        <div className="snow-overlay" aria-hidden="true">
+          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((i) => (
+            <div
+              key={i}
+              className="snow-flake"
+              style={{
+                left: `${(i * 9) % 100}%`,
+                width: `${2 + (i % 3)}px`,
+                height: `${2 + (i % 3)}px`,
+                animationDelay: `-${i * 0.4}s`,
+                animationDuration: `${1.2 + (i % 4) * 0.3}s`,
+                opacity: 0.5 + (i % 3) * 0.1,
+              }}
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Stars for clear night */}
+      {isClearNight && (
+        <div className="stars" aria-hidden="true">
+          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map((i) => (
+            <div
+              key={i}
+              className="star"
+              style={{
+                left: `${(i * 13) % 100}%`,
+                top: `${(i * 17) % 100}%`,
+                width: `${1 + (i % 3)}px`,
+                height: `${1 + (i % 3)}px`,
+                opacity: 0.4 + (i % 3) * 0.15,
+                animation: `twinkle ${2 + (i % 4)}s ease-in-out infinite`,
+              }}
+            />
+          ))}
+          <style dangerouslySetInnerHTML={{ __html: `
+            @keyframes twinkle { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
+          `}} />
+        </div>
+      )}
+
+      <div className={`relative z-10 min-h-screen p-4 sm:p-6 lg:p-8 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] ${bgClass} transition-colors duration-1000`}>
+        <div className="max-w-[1100px] mx-auto">
+
+          {/* Top bar */}
+          <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-8">
+            <div className="flex w-full sm:w-auto flex-col sm:flex-row gap-3 items-start sm:items-end">
+              <LocationSearch
+                onLocationSelect={handleLocationSelect}
+                onCurrentLocation={handleCurrentLocation}
+                t={t.search}
+                lang={lang}
+              />
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="segmented-control" role="group" aria-label={t.header.temperatureUnit}>
+                {(['celsius', 'fahrenheit'] as const).map((unit) => (
+                  <button
+                    key={unit}
+                    onClick={() => setTemperatureUnit(unit)}
+                    aria-pressed={temperatureUnit === unit}
+                    className={`segment-btn ${temperatureUnit === unit ? 'bg-white/30 text-white shadow-sm' : 'text-white/60 hover:text-white'}`}
+                  >
+                    °{unit === 'celsius' ? 'C' : 'F'}
+                  </button>
+                ))}
+              </div>
+              <div className="segmented-control" role="group" aria-label="Language">
+                {(['en', 'zh'] as const).map((l) => (
+                  <button
+                    key={l}
+                    onClick={() => setLang(l)}
+                    aria-pressed={lang === l}
+                    className={`segment-btn ${lang === l ? 'bg-white/30 text-white shadow-sm' : 'text-white/60 hover:text-white'}`}
+                  >
+                    {l === 'en' ? 'EN' : '中文'}
+                  </button>
+                ))}
+              </div>
+              <button onClick={handleShare} className="glass-btn w-[44px] h-[44px] flex items-center justify-center" aria-label={t.share.button}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+                  <polyline points="16 6 12 2 8 6" />
+                  <line x1="12" y1="2" x2="12" y2="15" />
+                </svg>
+              </button>
+              <button onClick={handleRefresh} className="glass-btn w-[44px] h-[44px] flex items-center justify-center" disabled={refreshing} aria-label="Refresh">
+                {refreshing ? <span className="animate-spin">⟳</span> : '⟳'}
+              </button>
+            </div>
+          </header>
+
+          <main>
+            {locationError && (
+              <div role="alert" className="mb-6 rounded-3xl bg-red-500/20 px-4 py-3 text-white text-sm flex items-center gap-3">
+                <span className="flex-1 text-center">{locationError}</span>
+                <button
+                  onClick={() => setLocationError(null)}
+                  aria-label={t.common.dismiss}
+                  className="glass-btn w-[44px] h-[44px] flex items-center justify-center shrink-0"
+                >
+                  <span aria-hidden="true" className="text-white text-xl leading-none">×</span>
+                </button>
+              </div>
             )}
-          </button>
-        </footer>
+            {(error || refreshing) && weatherData && (!errorDismissed || refreshing) && (
+              <p role="alert" className="mb-6 rounded-3xl bg-yellow-500/20 px-4 py-3 text-yellow-200 text-sm flex items-center justify-between gap-3">
+                <span className="flex items-center gap-2 flex-1 text-center">
+                  {refreshing && <span className="animate-spin">⟳</span>}
+                  {error && !errorDismissed ? error : t.loading.subtitle}
+                </span>
+                {error && !errorDismissed && (
+                  <button
+                    onClick={() => setErrorDismissed(true)}
+                    aria-label={t.common.dismiss}
+                    className="glass-btn w-[44px] h-[44px] flex items-center justify-center shrink-0"
+                  >
+                    <span aria-hidden="true" className="text-white text-xl leading-none">×</span>
+                  </button>
+                )}
+              </p>
+            )}
+
+            {/* Hero: no card, typography-led */}
+            <div className="animate-fade-in stagger-1 mb-10">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 sm:justify-start">
+                <div className="flex items-center gap-4 sm:gap-6">
+                  <WeatherIcon code={current.weather_code} isDay={current.is_day} size={80} className="stagger-2" />
+                  <div className="text-right sm:text-left">
+                    <h1 className="text-white/90 text-xl sm:text-2xl font-medium tracking-wide leading-tight">
+                      {city}
+                    </h1>
+                    <div className="text-6xl sm:text-[clamp(88px,18vw,150px)] md:text-[clamp(110px,22vw,180px)] font-light text-white tracking-tighter leading-none">
+                      {tempStr}°{temperatureSymbol}
+                    </div>
+                    <div className="text-white/70 text-lg sm:text-xl mt-1">
+                      {getWeatherDescription(current.weather_code, lang)}
+                    </div>
+                    <div className="text-white/60 text-sm sm:text-base mt-2 flex items-center justify-center sm:justify-start gap-3">
+                      <span>{low}°{temperatureSymbol}</span>
+                      <span>{high}°{temperatureSymbol}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Tab bar under the hero */}
+            <TabBar activeTab={activeTab} onChange={setActiveTab} t={t.tabs} />
+
+            <div className="mb-10 animate-fade-in stagger-3">
+            {activeTab === 'forecast' && (
+              <>
+                <HourlyForecast data={weatherData} t={t.forecast.hourly} temperatureUnit={temperatureUnit} lang={lang} />
+
+                {/* Bento grid of detail tiles */}
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 mb-10 animate-fade-in stagger-3">
+                  <BentoTile label={t.currentWeather.feelsLike} value={Math.round(current.apparent_temperature)} unit={`°${temperatureSymbol}`} sub={t.currentWeather.feelsLike} />
+                  <BentoTile label={t.currentWeather.windSpeed} value={Math.round(current.wind_speed_10m)} unit={windUnit} sub={getWindDirection(current.wind_direction_10m)} arrowDeg={current.wind_direction_10m} />
+                  <BentoTile label={t.currentWeather.humidity} value={current.relative_humidity_2m} unit="%" sub={t.currentWeather.humidity} />
+                  <BentoTile label={t.uv} value={Math.round(weatherData.daily.uv_index_max[0] ?? 0)} unit="" sub={t.uv} />
+                  {current.us_aqi !== undefined && current.us_aqi !== null && current.pm2_5 !== undefined && current.pm2_5 !== null ? (
+                    <BentoTile
+                      label={t.currentWeather.airQuality}
+                      value={current.us_aqi}
+                      unit=""
+                      sub={`${getAQICategory(current.us_aqi, lang).label} · ${t.currentWeather.pm25}: ${current.pm2_5.toFixed(1)} µg/m³`}
+                      subClassName={getAQICategory(current.us_aqi, lang).color}
+                      wide
+                    />
+                  ) : null}
+                  <BentoTile
+                    label={t.sunrise}
+                    value={new Date(weatherData.daily.sunrise[0]).toLocaleTimeString(lang === 'zh' ? 'zh-CN' : 'en-US', { hour: 'numeric', minute: '2-digit' })}
+                    unit=""
+                    sub={`${t.sunset} ${new Date(weatherData.daily.sunset[0]).toLocaleTimeString(lang === 'zh' ? 'zh-CN' : 'en-US', { hour: 'numeric', minute: '2-digit' })}`}
+                    wide
+                  />
+                </div>
+
+                <DailyForecast data={weatherData} t={t.forecast.daily} tDays={t.days} lang={lang} temperatureUnit={temperatureUnit} />
+              </>
+            )}
+            <PastTenDays
+              lat={location.latitude}
+              lon={location.longitude}
+              unit={temperatureUnit}
+              lang={lang}
+              activeTab={activeTab}
+              t={t.past10}
+            />
+            <HistoryTab
+              lat={location.latitude}
+              lon={location.longitude}
+              unit={temperatureUnit}
+              lang={lang}
+              activeTab={activeTab}
+              today={todayStr}
+              city={city}
+              t={t.history}
+            />
+          </div>
+
+          <footer className="text-center mt-12 text-white/60 text-sm">
+              <p className="mb-2">
+                {t.footer.attribution} <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" className="underline hover:text-white">{t.footer.openMeteo}</a> • <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="underline hover:text-white">{t.footer.openStreetMap}</a>
+              </p>
+              <button onClick={handleRefresh} className="mt-4 glass-btn px-4 py-2 text-sm font-medium" disabled={refreshing}>
+                {refreshing ? (
+                  <span className="flex items-center gap-2"><span className="animate-spin">⟳</span> {t.loading.subtitle}</span>
+                ) : (
+                  t.footer.refresh
+                )}
+              </button>
+            </footer>
+          </main>
+        </div>
       </div>
     </div>
   );
 }
+
+const getWindDirection = (deg: number): string => {
+  const directions = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  return directions[Math.round(deg / 45) % directions.length];
+};
+
+interface BentoTileProps {
+  label: string;
+  value: number | string;
+  unit: string;
+  sub: string;
+  wide?: boolean;
+  arrowDeg?: number;
+  subClassName?: string;
+}
+
+const BentoTile = ({ label, value, unit, sub, wide, arrowDeg, subClassName }: BentoTileProps) => {
+  const base = 'glass-card p-5 sm:p-6 animate-fade-in';
+  const wideCls = wide ? 'lg:col-span-2' : '';
+  return (
+    <div className={`${base} ${wideCls} flex flex-col`}>
+      <div className="text-white/50 text-[10px] uppercase tracking-wider font-medium mb-1.5">
+        {label}
+      </div>
+      <div className="flex items-baseline gap-2">
+        <div className="text-2xl sm:text-3xl font-light text-white leading-none">
+          {value}{unit}
+        </div>
+        {arrowDeg !== undefined && (
+          <div className="ml-1" style={{ transform: `rotate(${arrowDeg}deg)` }} aria-hidden="true">
+            ▲
+          </div>
+        )}
+      </div>
+      <div className={`text-white/40 text-xs mt-1.5 leading-snug ${subClassName ?? ''}`}>
+        {sub}
+      </div>
+    </div>
+  );
+};
 
 export default App;

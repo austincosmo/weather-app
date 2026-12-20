@@ -1,0 +1,523 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { ArchiveDay } from '../../services/weatherService';
+import { getArchiveData, parseArchiveDays } from '../../services/weatherService';
+import { formatCalendarDate, parseCalendarDate } from '../../utils/calendar';
+import { HistoryChart } from './HistoryChart';
+import type { TabId } from './TabBar';
+import type { Language } from '../../i18n/translations';
+
+interface HistoryTabProps {
+  lat: number;
+  lon: number;
+  unit: 'celsius' | 'fahrenheit';
+  lang: Language;
+  activeTab: TabId;
+  today: string; // location-local YYYY-MM-DD
+  city: string;
+  t: {
+    title: string;
+    presets: {
+      last30: string;
+      last90: string;
+      last12Months: string;
+      sameMonthLastYear: string;
+      custom: string;
+    };
+    startDate: string;
+    endDate: string;
+    load: string;
+    loading: string;
+    errorFetch: string;
+    errors: {
+      invalidRange: string;
+      futureEnd: string;
+      startTooEarly: string;
+    };
+    summary: {
+      title: string;
+      avgHigh: string;
+      avgLow: string;
+      avgHumidity: string;
+      rainTotal: string;
+      rainyDays: string;
+      hottest: string;
+      coldest: string;
+      hdd: string;
+      cdd: string;
+      degreeDays: string;
+      base: string;
+    };
+    output: {
+      downloadCsv: string;
+      downloadJson: string;
+      copySummary: string;
+      copied: string;
+      csvNote: string;
+      source: string;
+      range: string;
+      on: string;
+    };
+    legend: {
+      meanTemp: string;
+      range: string;
+      rain: string;
+      humidity: string;
+    };
+  };
+}
+
+type PresetId = 'last30' | 'last90' | 'last12months' | 'sameMonthLastYear' | 'custom';
+
+const PRESETS: { id: PresetId; labelKey: keyof HistoryTabProps['t']['presets'] }[] = [
+  { id: 'last30', labelKey: 'last30' },
+  { id: 'last90', labelKey: 'last90' },
+  { id: 'last12months', labelKey: 'last12Months' },
+  { id: 'sameMonthLastYear', labelKey: 'sameMonthLastYear' },
+  { id: 'custom', labelKey: 'custom' },
+];
+
+const convertTemp = (c: number, unit: 'celsius' | 'fahrenheit') =>
+  unit === 'fahrenheit' ? c * 9 / 5 + 32 : c;
+
+const unitSymbol = (unit: 'celsius' | 'fahrenheit') => (unit === 'fahrenheit' ? 'F' : 'C');
+
+const mean = (values: number[]) =>
+  values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0;
+
+const addMonths = (year: number, month: number, n: number): { year: number; month: number } => {
+  const total = year * 12 + (month - 1) + n;
+  return { year: Math.floor(total / 12), month: (total % 12 + 12) % 12 + 1 };
+};
+
+const daysInMonth = (year: number, month: number) => new Date(year, month, 0).getDate();
+
+const fmtIso = (year: number, month: number, day: number) =>
+  `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
+const computePresetRange = (id: PresetId, today: string): { start: string; end: string } => {
+  const parsed = parseCalendarDate(today);
+  if (!parsed) return { start: today, end: today };
+  const { year: y, month: m, day: d } = parsed;
+  const todayDate = new Date(y, m - 1, d, 12);
+
+  const shift = (date: Date, n: number) => {
+    date.setDate(date.getDate() + n);
+    return date;
+  };
+  const toIso = (date: Date) =>
+    `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+  switch (id) {
+    case 'last30': {
+      const end = shift(new Date(todayDate), -5);
+      const start = shift(new Date(end), -29);
+      return { start: toIso(start), end: toIso(end) };
+    }
+    case 'last90': {
+      const end = shift(new Date(todayDate), -5);
+      const start = shift(new Date(end), -89);
+      return { start: toIso(start), end: toIso(end) };
+    }
+    case 'last12months': {
+      const endDate = shift(new Date(todayDate), -5);
+      const monthEnd = new Date(endDate.getFullYear(), endDate.getMonth() + 1, 0);
+      const end = monthEnd > endDate ? endDate : monthEnd;
+      const { year: sy, month: sm } = addMonths(end.getFullYear(), end.getMonth() + 1, -12);
+      return { start: fmtIso(sy, sm, 1), end: toIso(end) };
+    }
+    case 'sameMonthLastYear': {
+      return { start: fmtIso(y - 1, m, 1), end: fmtIso(y - 1, m, daysInMonth(y - 1, m)) };
+    }
+    case 'custom':
+      return { start: today, end: today };
+  }
+};
+
+const validateRange = (start: string, end: string, today: string, t: HistoryTabProps['t']): string | null => {
+  if (start > end) return t.errors.invalidRange;
+  if (end > today) return t.errors.futureEnd;
+  if (start < '1940-01-01') return t.errors.startTooEarly;
+  return null;
+};
+
+export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: HistoryTabProps) => {
+  // Hooks run unconditionally; the early return happens below them.
+  const symbol = unitSymbol(unit);
+  const [range, setRange] = useState<{ start: string; end: string } | null>(null);
+  const [preset, setPreset] = useState<PresetId | null>(null);
+  const [customStart, setCustomStart] = useState('');
+  const [customEnd, setCustomEnd] = useState('');
+  const [data, setData] = useState<ArchiveDay[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [errorDismissed, setErrorDismissed] = useState(false);
+  const [showRh, setShowRh] = useState(true);
+  const [copiedAt, setCopiedAt] = useState<number | null>(null);
+
+  // Clear the copied feedback after 2 seconds; respects no animation needs (state only).
+  useEffect(() => {
+    if (!copiedAt) return;
+    const timer = setTimeout(() => setCopiedAt(null), 2000);
+    return () => clearTimeout(timer);
+  }, [copiedAt]);
+
+  // Lazy-load: only when the history tab is open, and only when the range,
+  // city, or location changes. Re-opening the tab reuses the cached data.
+  useEffect(() => {
+    if (activeTab !== 'history') return;
+    if (!range) {
+      const defaultRange = computePresetRange('last30', today);
+      setPreset('last30');
+      setRange(defaultRange);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      setLoading(true);
+      try {
+        setError(null);
+        const json = await getArchiveData(lat, lon, range.start, range.end);
+        if (!cancelled) setData(parseArchiveDays(json));
+      } catch {
+        if (!cancelled) setError(t.errorFetch);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, lat, lon, range, today, t.errorFetch]);
+
+  // Prefill custom range inputs with the current range when switching to custom.
+  useEffect(() => {
+    if (preset === 'custom' && !customStart && range) {
+      setCustomStart(range.start);
+      setCustomEnd(range.end);
+    }
+  }, [preset, customStart, range]);
+
+  const selectPreset = useCallback((id: PresetId) => {
+    const computed = computePresetRange(id, today);
+    setPreset(id);
+    setRange(computed);
+    setError(null);
+  }, [today]);
+
+  const loadCustom = useCallback(() => {
+    const err = validateRange(customStart, customEnd, today, t);
+    if (err) {
+      setError(err);
+      return;
+    }
+    // Archive lags ~5 days; the UI allows the selection and the source note
+    // explains that recent days may be missing.
+    setPreset('custom');
+    setRange({ start: customStart, end: customEnd });
+    setError(null);
+  }, [customStart, customEnd, today, t]);
+
+  const monthlyAggregate = useCallback((days: ArchiveDay[]): ArchiveDay[] => {
+    const groups = new Map<string, ArchiveDay[]>();
+    for (const day of days) {
+      const key = day.date.slice(0, 7);
+      const bucket = groups.get(key);
+      if (bucket) bucket.push(day);
+      else groups.set(key, [day]);
+    }
+    return [...groups.entries()].map(([key, ds]) => ({
+      date: `${key}-01`,
+      tempMax: mean(ds.map((d) => d.tempMax)),
+      tempMean: mean(ds.map((d) => d.tempMean)),
+      tempMin: mean(ds.map((d) => d.tempMin)),
+      rhMax: Math.max(...ds.map((d) => d.rhMax)),
+      rhMean: mean(ds.map((d) => d.rhMean)),
+      rhMin: Math.min(...ds.map((d) => d.rhMin)),
+      precip: ds.reduce((a, b) => a + b.precip, 0),
+      windMax: mean(ds.map((d) => d.windMax)),
+    }));
+  }, []);
+
+  const chartPoints = useMemo(() => {
+    if (!data) return [];
+    return preset === 'last12months' ? monthlyAggregate(data) : data;
+  }, [data, preset, monthlyAggregate]);
+
+  const isMonthly = preset === 'last12months';
+
+  // Summary statistics (metric raw values, converted for display).
+  const summary = useMemo(() => {
+    if (!data || data.length === 0) return null;
+    const avgHigh = mean(data.map((d) => d.tempMax));
+    const avgLow = mean(data.map((d) => d.tempMin));
+    const avgHumidity = mean(data.map((d) => d.rhMean));
+    const rainTotal = data.reduce((a, d) => a + d.precip, 0);
+    const rainyDays = data.filter((d) => d.precip > 0).length;
+    const hottest = data.reduce((a, b) => (b.tempMax > a.tempMax ? b : a), data[0]);
+    const coldest = data.reduce((a, b) => (b.tempMin < a.tempMin ? b : a), data[0]);
+    const hdd = data.reduce((a, d) => a + Math.max(0, 18 - d.tempMean), 0);
+    const cdd = data.reduce((a, d) => a + Math.max(0, d.tempMean - 18), 0);
+    return { avgHigh, avgLow, avgHumidity, rainTotal, rainyDays, hottest, coldest, hdd, cdd };
+  }, [data]);
+
+  const formatTemp = (celsius: number) => `${Math.round(convertTemp(celsius, unit))}°${symbol}`;
+  const formatNumber = (value: number) => new Intl.NumberFormat(lang).format(Math.round(value));
+
+  const downloadFile = (content: string, type: string, filename: string) => {
+    const blob = new Blob([content], { type });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(url);
+  };
+
+  const slug = (value: string) =>
+    String(value).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'weather';
+  const fileBase = `weather-${slug(city)}-${range?.start ?? ''}-${range?.end ?? ''}`;
+
+  const handleDownloadCsv = useCallback(() => {
+    if (!chartPoints.length) return;
+    const headers = ['date', 'temp_max_c', 'temp_mean_c', 'temp_min_c', 'rh_max_pct', 'rh_mean_pct', 'rh_min_pct', 'precip_mm', 'wind_max_kmh'];
+    const rows = chartPoints.map((d) => [
+      d.date,
+      d.tempMax.toFixed(1),
+      d.tempMean.toFixed(1),
+      d.tempMin.toFixed(1),
+      d.rhMax.toFixed(1),
+      d.rhMean.toFixed(1),
+      d.rhMin.toFixed(1),
+      d.precip.toFixed(1),
+      d.windMax.toFixed(1),
+    ].join(','));
+    downloadFile([headers.join(','), ...rows].join('\n'), 'text/csv', `${fileBase}.csv`);
+  }, [chartPoints, fileBase]);
+
+  const handleDownloadJson = useCallback(() => {
+    if (!chartPoints.length) return;
+    const payload = {
+      city,
+      unit: 'metric',
+      start_date: range?.start,
+      end_date: range?.end,
+      source: 'Open-Meteo archive (ERA5 reanalysis)',
+      daily: chartPoints,
+    };
+    downloadFile(JSON.stringify(payload, null, 2), 'application/json', `${fileBase}.json`);
+  }, [chartPoints, city, range, fileBase]);
+
+  const handleCopySummary = async () => {
+    const s = summary;
+    if (!s || !range) return;
+    const n = chartPoints.length;
+    const lines: string[] = [];
+    lines.push(t.summary.title);
+    lines.push(city);
+    lines.push(`${t.output.range}: ${formatCalendarDate(range.start, lang)} – ${formatCalendarDate(range.end, lang)} (${n} days)`);
+    lines.push(`${t.summary.avgHigh}: ${formatTemp(s.avgHigh)}`);
+    lines.push(`${t.summary.avgLow}: ${formatTemp(s.avgLow)}`);
+    lines.push(`${t.summary.avgHumidity}: ${Math.round(s.avgHumidity)}%`);
+    lines.push(`${t.summary.rainTotal}: ${s.rainTotal.toFixed(1)} mm (${s.rainyDays} ${t.summary.rainyDays})`);
+    lines.push(`${t.summary.hottest}: ${formatTemp(s.hottest.tempMax)} ${t.output.on} ${formatCalendarDate(s.hottest.date, lang)}`);
+    if (!isMonthly) {
+      lines.push(`${t.summary.coldest}: ${formatTemp(s.coldest.tempMin)} ${t.output.on} ${formatCalendarDate(s.coldest.date, lang)}`);
+    } else {
+      lines.push(`${t.summary.hdd}: ${formatNumber(s.hdd)} ${t.summary.degreeDays}`);
+      lines.push(`${t.summary.cdd}: ${formatNumber(s.cdd)} ${t.summary.degreeDays}`);
+    }
+    lines.push('');
+    lines.push(t.output.source);
+    const text = lines.join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const textArea = document.createElement('textarea');
+      textArea.value = text;
+      document.body.appendChild(textArea);
+      textArea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textArea);
+    }
+    setCopiedAt(Date.now());
+  };
+
+  const renderTile = (label: string, value: React.ReactNode, sub: string, wide?: boolean) => (
+    <div className={`glass-card p-5 sm:p-6 flex flex-col ${wide ? 'lg:col-span-2' : ''}`}>
+      <div className="text-white/50 text-[10px] uppercase tracking-wider font-medium mb-1.5">{label}</div>
+      <div className="text-2xl sm:text-3xl font-light text-white leading-none">{value}</div>
+      <div className="text-white/40 text-xs mt-1.5 leading-snug">{sub}</div>
+    </div>
+  );
+
+  if (activeTab !== 'history') return null;
+
+  if (error && !errorDismissed) {
+    return (
+      <div role="alert" className="glass-card p-6 mb-6 rounded-3xl bg-red-500/20 text-white text-sm flex items-center gap-3 animate-fade-in">
+        <span className="flex-1">{error}</span>
+        <button
+          onClick={() => setErrorDismissed(true)}
+          aria-label="Dismiss"
+          className="glass-btn w-[44px] h-[44px] flex items-center justify-center shrink-0"
+        >
+          <span aria-hidden="true" className="text-white text-xl leading-none">×</span>
+        </button>
+      </div>
+    );
+  }
+
+  if (!data) {
+    return (
+      <div className="glass-card p-6 sm:p-8 animate-fade-in">
+        <h3 className="text-white text-2xl font-semibold mb-6">{t.title}</h3>
+        <p className="text-white/70">{loading ? t.loading : ''}</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="glass-card p-6 sm:p-8 animate-fade-in">
+      <h3 className="text-white text-2xl font-semibold mb-6">{t.title}</h3>
+
+      {/* Preset chips */}
+      <div role="group" aria-label={t.title} className="flex flex-wrap gap-2 sm:gap-3 mb-4">
+        {PRESETS.map((p) => (
+          <button
+            key={p.id}
+            onClick={() => selectPreset(p.id)}
+            aria-pressed={preset === p.id}
+            className={`min-h-[44px] flex items-center px-3 py-2 rounded-full border border-white/20 bg-white/10 text-sm font-medium text-white/60 hover:text-white transition-colors duration-200 ${
+              preset === p.id ? 'bg-white/30 text-white shadow-sm border-transparent' : ''
+            }`}
+          >
+            {t.presets[p.labelKey]}
+          </button>
+        ))}
+      </div>
+
+      {/* Custom range inputs */}
+      {preset === 'custom' && (
+        <div className="flex flex-wrap items-end gap-3 sm:gap-4 mb-6">
+          <div className="flex flex-col gap-1">
+            <label htmlFor="history-start-date" className="text-white/70 text-xs sm:text-sm">
+              {t.startDate}
+            </label>
+            <input
+              id="history-start-date"
+              type="date"
+              value={customStart}
+              onChange={(event) => setCustomStart(event.target.value)}
+              className="w-40 sm:w-48 bg-white/10 border border-white/20 rounded-xl text-white text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-white/50"
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="history-end-date" className="text-white/70 text-xs sm:text-sm">
+              {t.endDate}
+            </label>
+            <input
+              id="history-end-date"
+              type="date"
+              value={customEnd}
+              onChange={(event) => setCustomEnd(event.target.value)}
+              className="w-40 sm:w-48 bg-white/10 border border-white/20 rounded-xl text-white text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-white/50"
+            />
+          </div>
+          <button onClick={loadCustom} disabled={loading} className="glass-btn px-4 py-2 text-sm font-medium">
+            {t.load}
+          </button>
+        </div>
+      )}
+
+      {/* Chart */}
+      <HistoryChart points={chartPoints} unit={unit} lang={lang} mode={isMonthly ? 'monthly' : 'daily'} showRh={showRh} />
+
+      {/* Chart legend (RH line toggles on/off) */}
+      <div className="flex flex-wrap gap-5 sm:gap-8 mt-6 text-xs sm:text-sm">
+        <div className="flex items-center gap-2 text-white/70">
+          <svg width="18" height="18" aria-hidden="true">
+            <line x1="2" y1="9" x2="16" y2="9" stroke="white" strokeWidth="2.5" strokeLinecap="round" />
+          </svg>
+          {t.legend.meanTemp}
+        </div>
+        <div className="flex items-center gap-2 text-white/70">
+          <div className="w-12 h-1 rounded-full bg-gradient-to-r from-[#ffd97a] to-[#8fd8f2]" aria-hidden="true" />
+          {t.legend.range}
+        </div>
+        <div className="flex items-center gap-2 text-white/70">
+          <div className="w-12 h-1.5 rounded-full bg-[#22d3ee]" style={{ opacity: 0.85 }} aria-hidden="true" />
+          {t.legend.rain}
+        </div>
+        <button
+          onClick={() => setShowRh((prev) => !prev)}
+          aria-pressed={showRh}
+          aria-label={t.legend.humidity}
+          className="flex items-center gap-2 text-sm font-medium transition-opacity duration-200"
+        >
+          <svg width="18" height="18" aria-hidden="true">
+            <line x1="2" y1="9" x2="16" y2="9" stroke="#7fe8c9" strokeWidth="2" strokeLinecap="round" strokeDasharray="5 4" />
+          </svg>
+          <span className={showRh ? 'text-white/70' : 'text-white/40'}>
+            {t.legend.humidity}
+          </span>
+        </button>
+      </div>
+
+      {/* Summary tiles */}
+      {summary && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 mb-6">
+          {renderTile(t.summary.avgHigh, formatTemp(summary.avgHigh), '')}
+          {renderTile(t.summary.avgLow, formatTemp(summary.avgLow), '')}
+          {renderTile(t.summary.avgHumidity, `${Math.round(summary.avgHumidity)}%`, '')}
+          {renderTile(
+            t.summary.rainTotal,
+            `${summary.rainTotal.toFixed(1)} mm`,
+            `${summary.rainyDays} ${t.summary.rainyDays}`
+          )}
+          {renderTile(
+            t.summary.hottest,
+            formatTemp(summary.hottest.tempMax),
+            `${t.output.on} ${formatCalendarDate(summary.hottest.date, lang)}`
+          )}
+          {isMonthly ? (
+            renderTile(
+              `${t.summary.hdd} / ${t.summary.cdd}`,
+              `${formatNumber(summary.hdd)} · ${formatNumber(summary.cdd)}`,
+              `${t.summary.degreeDays} ${t.summary.base}`
+            )
+          ) : (
+            renderTile(
+              t.summary.coldest,
+              formatTemp(summary.coldest.tempMin),
+              `${t.output.on} ${formatCalendarDate(summary.coldest.date, lang)}`
+            )
+          )}
+        </div>
+      )}
+
+      {/* Output: download / copy */}
+      <div className="glass-card p-5 sm:p-6 mb-6">
+        <div className="flex flex-wrap gap-3 mb-4">
+          <button onClick={handleDownloadCsv} disabled={loading || !chartPoints.length} className="glass-btn px-4 py-2 text-sm font-medium">
+            {t.output.downloadCsv}
+          </button>
+          <button onClick={handleDownloadJson} disabled={loading || !chartPoints.length} className="glass-btn px-4 py-2 text-sm font-medium">
+            {t.output.downloadJson}
+          </button>
+          <button onClick={handleCopySummary} disabled={loading || !summary} className="glass-btn px-4 py-2 text-sm font-medium">
+            {t.output.copySummary}
+          </button>
+          {copiedAt && <span className="text-green-400 text-xs sm:text-sm self-center">{t.output.copied}</span>}
+        </div>
+        <p className="text-white/40 text-xs sm:text-sm leading-relaxed">
+          {t.output.csvNote}
+        </p>
+        <p className="text-white/40 text-xs sm:text-sm leading-relaxed mt-2">
+          {t.output.source}
+        </p>
+      </div>
+    </div>
+  );
+};

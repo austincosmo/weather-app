@@ -20,6 +20,7 @@ export interface WeatherData {
     temperature_2m: number[];
     precipitation_probability: number[];
     weather_code: number[];
+    is_day: number[];
   };
   daily: {
     time: string[];
@@ -29,6 +30,7 @@ export interface WeatherData {
     weather_code: number[];
     sunrise: string[];
     sunset: string[];
+    uv_index_max: number[];
   };
 }
 
@@ -42,6 +44,52 @@ export type TemperatureUnit = 'celsius' | 'fahrenheit';
 
 const WEATHER_API_BASE = 'https://api.open-meteo.com/v1/forecast';
 const AIR_QUALITY_API_BASE = 'https://air-quality-api.open-meteo.com/v1/air-quality';
+const ARCHIVE_API_BASE = 'https://archive-api.open-meteo.com/v1/archive';
+
+// The forecast endpoint already requests every daily variable the Past 10 Days
+// tab needs (weather_code, temperature_2m_max, temperature_2m_min,
+// precipitation_sum). past_days=10 appends the 10 days before today.
+export interface PastDaysResponse {
+  latitude: number;
+  longitude: number;
+  timezone: string;
+  daily: {
+    time: string[];
+    weather_code: number[];
+    temperature_2m_max: number[];
+    temperature_2m_min: number[];
+    precipitation_sum: number[];
+  };
+}
+
+export interface ArchiveDay {
+  date: string;
+  tempMax: number;
+  tempMean: number;
+  tempMin: number;
+  rhMax: number;
+  rhMean: number;
+  rhMin: number;
+  precip: number;
+  windMax: number;
+}
+
+export interface ArchiveResponse {
+  latitude: number;
+  longitude: number;
+  timezone: string;
+  daily: {
+    time: string[];
+    temperature_2m_max: number[];
+    temperature_2m_mean: number[];
+    temperature_2m_min: number[];
+    relative_humidity_2m_mean: number[];
+    relative_humidity_2m_max: number[];
+    relative_humidity_2m_min: number[];
+    precipitation_sum: number[];
+    wind_speed_10m_max: number[];
+  };
+}
 
 export const getWeatherData = async (
   latitude: number,
@@ -65,6 +113,7 @@ export const getWeatherData = async (
       'temperature_2m',
       'precipitation_probability',
       'weather_code',
+      'is_day',
     ].join(','),
     daily: [
       'temperature_2m_max',
@@ -73,6 +122,7 @@ export const getWeatherData = async (
       'weather_code',
       'sunrise',
       'sunset',
+      'uv_index_max',
     ].join(','),
     timezone: 'auto',
     forecast_days: '7',
@@ -107,6 +157,84 @@ export const getWeatherData = async (
   }
 
   return weatherData;
+};
+
+export const getPastDaysData = async (
+  latitude: number,
+  longitude: number,
+  temperatureUnit: TemperatureUnit = 'celsius'
+): Promise<PastDaysResponse> => {
+  const params = new URLSearchParams({
+    latitude: latitude.toString(),
+    longitude: longitude.toString(),
+    daily: ['weather_code', 'temperature_2m_max', 'temperature_2m_min', 'precipitation_sum'].join(','),
+    timezone: 'auto',
+    past_days: '10',
+    forecast_days: '1',
+    temperature_unit: temperatureUnit,
+    wind_speed_unit: temperatureUnit === 'fahrenheit' ? 'mph' : 'kmh',
+  });
+
+  const response = await fetch(`${WEATHER_API_BASE}?${params}`);
+
+  if (!response.ok) {
+    throw new Error('Failed to fetch past weather data');
+  }
+
+  return (await response.json()) as PastDaysResponse;
+};
+
+export const getArchiveData = async (
+  latitude: number,
+  longitude: number,
+  startDate: string,
+  endDate: string
+): Promise<ArchiveResponse> => {
+  const params = new URLSearchParams({
+    latitude: latitude.toString(),
+    longitude: longitude.toString(),
+    start_date: startDate,
+    end_date: endDate,
+    daily: [
+      'temperature_2m_max',
+      'temperature_2m_mean',
+      'temperature_2m_min',
+      'relative_humidity_2m_mean',
+      'relative_humidity_2m_max',
+      'relative_humidity_2m_min',
+      'precipitation_sum',
+      'wind_speed_10m_max',
+    ].join(','),
+    timezone: 'auto',
+  });
+
+  const response = await fetch(`${ARCHIVE_API_BASE}?${params}`);
+
+  if (!response.ok) {
+    throw new Error('Failed to load history data');
+  }
+
+  return (await response.json()) as ArchiveResponse;
+};
+
+export const parseArchiveDays = (data: ArchiveResponse): ArchiveDay[] => {
+  const { daily } = data;
+  const count = daily.time.length;
+  const days: ArchiveDay[] = [];
+  for (let i = 0; i < count; i++) {
+    days.push({
+      date: daily.time[i],
+      tempMax: daily.temperature_2m_max[i] ?? 0,
+      tempMean: daily.temperature_2m_mean[i] ?? 0,
+      tempMin: daily.temperature_2m_min[i] ?? 0,
+      rhMax: daily.relative_humidity_2m_max[i] ?? 0,
+      rhMean: daily.relative_humidity_2m_mean[i] ?? 0,
+      rhMin: daily.relative_humidity_2m_min[i] ?? 0,
+      precip: daily.precipitation_sum[i] ?? 0,
+      windMax: daily.wind_speed_10m_max[i] ?? 0,
+    });
+  }
+  return days;
 };
 
 export const getCurrentLocation = (): Promise<LocationData> => {
@@ -166,18 +294,6 @@ export const getWeatherDescription = (code: number, lang: 'en' | 'zh' = 'en'): s
   const weather = weatherCodes[code];
   if (!weather) return lang === 'zh' ? '未知' : 'Unknown';
   return weather[lang];
-};
-
-export const getWeatherIcon = (code: number): string => {
-  if (code === 0) return '☀️';
-  if (code <= 3) return '⛅';
-  if (code <= 48) return '🌫️';
-  if (code <= 57) return '🌦️';
-  if (code <= 67) return '🌧️';
-  if (code <= 77) return '❄️';
-  if (code <= 82) return '🌧️';
-  if (code <= 86) return '🌨️';
-  return '⛈️';
 };
 
 export const getAQICategory = (aqi: number, lang: 'en' | 'zh' = 'en'): { label: string; color: string } => {

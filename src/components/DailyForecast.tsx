@@ -1,5 +1,7 @@
 import type { WeatherData } from '../services/weatherService';
-import { getWeatherIcon, getWeatherDescription } from '../services/weatherService';
+import { WeatherIcon } from './WeatherIcon';
+import { getWeatherDescription } from '../services/weatherService';
+import { parseCalendarDate, sameCalendarDate } from '../utils/calendar';
 import type { Translations, Language } from '../i18n/translations';
 
 interface DailyForecastProps {
@@ -11,8 +13,19 @@ interface DailyForecastProps {
 }
 
 export const DailyForecast = ({ data, t, tDays, lang, temperatureUnit }: DailyForecastProps) => {
-  const { daily } = data;
-  
+  const { daily, current } = data;
+  const unitSymbol = temperatureUnit === 'fahrenheit' ? 'F' : 'C';
+
+  // Open-Meteo current.time and daily dates are location-local. The location's
+  // current local date is the date part of current.time (daily[0] is the same day).
+  const todayDate = parseCalendarDate(current.time.slice(0, 10)) ?? parseCalendarDate(daily.time[0]);
+
+  // Overall week min/max for relative range bar positioning
+  const allTemps = [...daily.temperature_2m_max, ...daily.temperature_2m_min];
+  const weekMin = Math.min(...allTemps);
+  const weekMax = Math.max(...allTemps);
+  const weekSpan = weekMax - weekMin || 1;
+
   const forecast = daily.time.map((time, index) => ({
     date: time,
     maxTemp: daily.temperature_2m_max[index],
@@ -21,21 +34,34 @@ export const DailyForecast = ({ data, t, tDays, lang, temperatureUnit }: DailyFo
     weatherCode: daily.weather_code[index],
     sunrise: daily.sunrise[index],
     sunset: daily.sunset[index],
+    uv: daily.uv_index_max?.[index],
   }));
 
   const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    const today = new Date();
-    const tomorrow = new Date(today);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    
-    if (date.toDateString() === today.toDateString()) {
+    const date = parseCalendarDate(dateString);
+    if (!date) return dateString;
+
+    if (todayDate && sameCalendarDate(date, todayDate)) {
       return tDays.today;
-    } else if (date.toDateString() === tomorrow.toDateString()) {
-      return tDays.tomorrow;
     }
-    
-    return date.toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+
+    // Tomorrow = location's local today + 1 calendar day, computed at local noon
+    // to avoid midnight/UTC timezone shifts.
+    const tomorrow = todayDate ? new Date(todayDate.year, todayDate.month - 1, todayDate.day, 12) : null;
+    if (tomorrow) {
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      const tomorrowDate = { year: tomorrow.getFullYear(), month: tomorrow.getMonth() + 1, day: tomorrow.getDate() };
+      if (sameCalendarDate(date, tomorrowDate)) {
+        return tDays.tomorrow;
+      }
+    }
+
+    const displayDate = new Date(date.year, date.month - 1, date.day, 12);
+    return displayDate.toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-US', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    });
   };
 
   const formatTime = (timeString: string) => {
@@ -45,59 +71,83 @@ export const DailyForecast = ({ data, t, tDays, lang, temperatureUnit }: DailyFo
     });
   };
 
+  // Position/size the gradient range bar relative to the week's overall min/max
+  const rangeBar = (minTemp: number, maxTemp: number) => {
+    const start = ((minTemp - weekMin) / weekSpan) * 100;
+    const end = ((maxTemp - weekMin) / weekSpan) * 100;
+    return { start, end, width: end - start };
+  };
+
   return (
-    <div className="glass-card p-6">
-      <h3 className="text-white text-2xl font-semibold mb-4">{t}</h3>
-      
-      <div className="space-y-3">
-        {forecast.map((day, index) => (
-          <div
-            key={index}
-            className="flex items-center justify-between p-4 bg-white/5 rounded-xl backdrop-blur-sm hover:bg-white/10 transition-all duration-300 hover:scale-[1.02]"
-          >
-            <div className="flex items-center gap-4 flex-1">
-              <div className="text-white font-medium w-32">
-                {formatDate(day.date)}
-              </div>
-              
-              <div className="flex items-center gap-3">
-                <span className="text-4xl" role="img" aria-label="weather icon">
-                  {getWeatherIcon(day.weatherCode)}
-                </span>
-                <span className="text-white/80 text-sm hidden md:block">
-                  {getWeatherDescription(day.weatherCode, lang)}
-                </span>
-              </div>
-            </div>
+    <div className="glass-card p-6 mb-6 animate-fade-in stagger-5">
+      <h3 className="text-white text-2xl font-semibold mb-6">{t}</h3>
 
-            <div className="flex items-center gap-6">
-              <div className="text-blue-200 text-sm flex items-center gap-1">
-                <span>💧</span>
-                <span>{day.precipitation.toFixed(1)} mm</span>
-              </div>
-              
-              <div className="flex items-center gap-2">
-                <div className="text-white font-semibold text-lg">
-                  {Math.round(day.maxTemp)}°{temperatureUnit === 'fahrenheit' ? 'F' : 'C'}
+      <div className="space-y-2">
+        {forecast.map((day, index) => {
+          const { start, width } = rangeBar(day.minTemp, day.maxTemp);
+          return (
+            <div
+              key={index}
+              className="flex items-center justify-between p-4 sm:p-5 bg-white/5 rounded-2xl backdrop-blur-sm border border-white/10"
+            >
+              <div className="flex items-center gap-4 sm:gap-5 flex-1">
+                <div className="text-white font-medium text-sm sm:text-base w-20 sm:w-24">
+                  {formatDate(day.date)}
                 </div>
-                <div className="text-white/50 text-lg">
-                  {Math.round(day.minTemp)}°{temperatureUnit === 'fahrenheit' ? 'F' : 'C'}
+
+                <div className="flex items-center gap-3 sm:gap-4">
+                  <WeatherIcon code={day.weatherCode} isDay={1} size={26} className="shrink-0" />
+                  <span className="text-white/80 text-sm hidden sm:block">
+                    {getWeatherDescription(day.weatherCode, lang)}
+                  </span>
                 </div>
               </div>
 
-              <div className="hidden lg:flex items-center gap-3 text-sm text-white/60">
-                <div className="flex items-center gap-1">
-                  <span>🌅</span>
-                  <span>{formatTime(day.sunrise)}</span>
+              <div className="flex items-center gap-6 sm:gap-8">
+                <div className="text-blue-200 text-xs sm:text-sm flex items-center gap-1">
+                  <span className="text-current" aria-hidden="true">•</span>
+                  <span>{day.precipitation.toFixed(1)} mm</span>
                 </div>
-                <div className="flex items-center gap-1">
-                  <span>🌇</span>
-                  <span>{formatTime(day.sunset)}</span>
+
+                {/* Apple-style temperature range bar */}
+                <div className="hidden sm:flex items-center gap-2 w-40 sm:w-48">
+                  <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-white via-white to-white drop-shadow-sm"
+                      style={{ width: `${Math.max(width, 4)}%`, transform: `translateX(${start}%)` }}
+                    />
+                  </div>
+                  <div className="text-white font-semibold text-sm text-right w-12">
+                    {Math.round(day.maxTemp)}°{unitSymbol}
+                  </div>
+                  <div className="text-white/50 text-sm text-left w-12">
+                    {Math.round(day.minTemp)}°{unitSymbol}
+                  </div>
+                </div>
+
+                <div className="flex flex-col items-end gap-1">
+                  <div className="text-white font-semibold text-sm sm:text-base">
+                    {Math.round(day.maxTemp)}°{unitSymbol}
+                  </div>
+                  <div className="text-white/50 text-sm">
+                    {Math.round(day.minTemp)}°{unitSymbol}
+                  </div>
+                </div>
+
+                <div className="hidden lg:flex flex-col items-end gap-1 text-sm text-white/60">
+                  <div className="flex items-center gap-1">
+                    <span className="text-current" aria-hidden="true">▲</span>
+                    <span>{formatTime(day.sunrise)}</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <span className="text-current" aria-hidden="true">▼</span>
+                    <span>{formatTime(day.sunset)}</span>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
