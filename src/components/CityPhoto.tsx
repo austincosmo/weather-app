@@ -50,10 +50,18 @@ const fetchCityPhoto = async (name: string): Promise<string | null> => {
         const data = await res.json();
         const pages = Object.values(data?.query?.pages ?? {}) as Array<{
           index?: number;
+          title?: string;
           thumbnail?: { source?: string };
         }>;
         pages.sort((a, b) => (a.index ?? 99) - (b.index ?? 99));
-        source = pages.find((pg) => pg.thumbnail?.source)?.thumbnail?.source ?? null;
+        const cityName = name.split(',')[0].trim().toLowerCase();
+        const preferred = pages.find(
+          (pg) => pg.thumbnail?.source && pg.title?.toLowerCase().startsWith(cityName),
+        );
+        source =
+          preferred?.thumbnail?.source ??
+          pages.find((pg) => pg.thumbnail?.source)?.thumbnail?.source ??
+          null;
       }
     } catch {
       source = null;
