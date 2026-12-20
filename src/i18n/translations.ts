@@ -137,6 +137,7 @@ export interface Translations {
   gusts: string;
   common: {
     dismiss: string;
+    photoCredit: string;
   };
 }
 
@@ -278,6 +279,7 @@ export const translations: Record<Language, Translations> = {
     gusts: 'Gusts',
     common: {
       dismiss: 'Dismiss',
+      photoCredit: 'Photo: Wikimedia Commons',
     },
   },
   zh: {
@@ -417,6 +419,7 @@ export const translations: Record<Language, Translations> = {
     gusts: '阵风',
     common: {
       dismiss: '关闭',
+      photoCredit: '图片：Wikimedia Commons',
     },
   },
 };

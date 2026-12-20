@@ -7,6 +7,8 @@ import { Loading } from './components/Loading';
 import { ErrorDisplay } from './components/ErrorDisplay';
 import { LocationSearch } from './components/LocationSearch';
 import { WeatherIcon } from './components/WeatherIcon';
+import { CityPhoto } from './components/CityPhoto';
+import { readStoredPhoto } from './utils/cityPhotoCache';
 import { TabBar } from './components/Tabs/TabBar';
 import { PastTenDays } from './components/Tabs/PastTenDays';
 import { HistoryTab } from './components/Tabs/HistoryTab';
@@ -93,11 +95,15 @@ function App() {
   const [lang, setLang] = useState<Language>(() => urlParams.lang ?? (localStorage.getItem(STORAGE_KEYS.language) === 'zh' ? 'zh' : 'en'));
   const [temperatureUnit, setTemperatureUnit] = useState<TemperatureUnit>(() => urlParams.unit ?? (localStorage.getItem(STORAGE_KEYS.unit) === 'fahrenheit' ? 'fahrenheit' : 'celsius'));
   const [activeTab, setActiveTab] = useState<TabId>('forecast');
+  const city = location.name ?? (lang === 'zh' ? '圣何塞' : 'San Jose');
+  const [photoShown, setPhotoShown] = useState(() => {
+    const stored = readStoredPhoto(city);
+    return stored !== null && stored !== undefined;
+  });
 
   const t: Translations = translations[lang];
   const fetchFailedMessage = useRef(t.errors.fetchFailed);
   fetchFailedMessage.current = t.errors.fetchFailed;
-  const city = location.name ?? (lang === 'zh' ? '圣何塞' : 'San Jose');
 
   const bgClass = weatherData?.current ? bgCondition(weatherData.current.weather_code, weatherData.current.is_day) : 'bg-clear-day';
   const overlay = weatherData?.current ? weatherOverlay(weatherData.current.weather_code) : 'none';
@@ -349,8 +355,8 @@ const formatPrecip = (mm: number): string => (mm < 10 ? mm.toFixed(1) : Math.rou
               </p>
             )}
 
-            {/* Hero: no card, typography-led */}
-            <div className="animate-fade-in stagger-1 mb-10">
+            {/* Hero row: hero on the left, city photo card on the right (desktop). Stacked on mobile. */}
+            <div className={`animate-fade-in stagger-1 mb-10 grid grid-cols-1 items-start gap-6 ${photoShown ? 'lg:grid-cols-[1fr_1.1fr]' : 'lg:grid-cols-1'}`}>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 sm:justify-start">
                 <div className="flex items-center gap-4 sm:gap-6">
                   <WeatherIcon code={current.weather_code} isDay={current.is_day} size={80} className="stagger-2" />
@@ -371,6 +377,7 @@ const formatPrecip = (mm: number): string => (mm < 10 ? mm.toFixed(1) : Math.rou
                   </div>
                 </div>
               </div>
+              <CityPhoto key={city} city={city} credit={t.common.photoCredit} onShownChange={setPhotoShown} />
             </div>
 
             {/* Tab bar under the hero */}
