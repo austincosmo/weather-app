@@ -377,9 +377,7 @@ const formatPrecip = (mm: number): string => (mm < 10 ? mm.toFixed(1) : Math.rou
             <TabBar activeTab={activeTab} onChange={setActiveTab} t={t.tabs} />
 
             <div className="mb-10 animate-fade-in stagger-3">
-            {activeTab === 'forecast' && (
-              <>
-                {/* Current-conditions detail tiles — sits right under the tab bar, Forecast tab only */}
+            {/* Current-conditions detail panel — always visible under the tab bar, on all tabs */}
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6 animate-fade-in stagger-3">
                   <BentoTile label={t.currentWeather.feelsLike} value={Math.round(current.apparent_temperature)} unit={`°${temperatureSymbol}`} sub={t.currentWeather.feelsLike} />
                   <BentoTile label={t.currentWeather.humidity} value={current.relative_humidity_2m} unit="%" sub={t.currentWeather.humidity} />
@@ -413,6 +411,8 @@ const formatPrecip = (mm: number): string => (mm < 10 ? mm.toFixed(1) : Math.rou
                   />
                 </div>
 
+            {activeTab === 'forecast' && (
+              <>
                 <HourlyForecast data={weatherData} t={t.forecast.hourly} temperatureUnit={temperatureUnit} lang={lang} />
 
                 <DailyForecast data={weatherData} t={t.forecast.daily} tDays={t.days} lang={lang} temperatureUnit={temperatureUnit} />
