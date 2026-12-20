@@ -356,7 +356,7 @@ const formatPrecip = (mm: number): string => (mm < 10 ? mm.toFixed(1) : Math.rou
             )}
 
             {/* Hero row: hero on the left, city photo card on the right (desktop). Stacked on mobile. */}
-            <div className={`animate-fade-in stagger-1 mb-10 grid grid-cols-1 items-start gap-6 ${photoShown ? 'lg:grid-cols-[1fr_1.1fr]' : 'lg:grid-cols-1'}`}>
+            <div className={`animate-fade-in stagger-1 mb-10 grid grid-cols-1 items-stretch gap-6 ${photoShown ? 'lg:grid-cols-[1fr_1.1fr]' : 'lg:grid-cols-1'}`}>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 sm:justify-start">
                 <div className="flex items-center gap-4 sm:gap-6">
                   <WeatherIcon code={current.weather_code} isDay={current.is_day} size={80} className="stagger-2" />

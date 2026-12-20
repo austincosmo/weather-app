@@ -118,7 +118,7 @@ export const CityPhoto = ({ city, credit, onShownChange }: CityPhotoProps) => {
   if (!visible) return null;
 
   return (
-    <div className="relative w-full min-h-[160px] lg:min-h-[200px] rounded-3xl border border-white/25 bg-white/10 overflow-hidden">
+    <div className="relative w-full h-full min-h-[160px] lg:min-h-[200px] rounded-3xl border border-white/25 bg-white/10 overflow-hidden">
       {loading ? (
         // Subtle glass placeholder with the same dimensions so the layout never shifts.
         <div className="absolute inset-0 bg-white/15 backdrop-blur-sm animate-pulse" aria-hidden="true" />
