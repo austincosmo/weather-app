@@ -8,7 +8,6 @@ import { ErrorDisplay } from './components/ErrorDisplay';
 import { LocationSearch } from './components/LocationSearch';
 import { WeatherIcon } from './components/WeatherIcon';
 import { CityPhoto } from './components/CityPhoto';
-import { readStoredPhoto } from './utils/cityPhotoCache';
 import { TabBar } from './components/Tabs/TabBar';
 import { PastTenDays } from './components/Tabs/PastTenDays';
 import { HistoryTab } from './components/Tabs/HistoryTab';
@@ -96,10 +95,7 @@ function App() {
   const [temperatureUnit, setTemperatureUnit] = useState<TemperatureUnit>(() => urlParams.unit ?? (localStorage.getItem(STORAGE_KEYS.unit) === 'fahrenheit' ? 'fahrenheit' : 'celsius'));
   const [activeTab, setActiveTab] = useState<TabId>('forecast');
   const city = location.name ?? (lang === 'zh' ? '圣何塞' : 'San Jose');
-  const [photoShown, setPhotoShown] = useState(() => {
-    const stored = readStoredPhoto(city);
-    return stored !== null && stored !== undefined;
-  });
+  const [photoShown, setPhotoShown] = useState(true);
 
   const t: Translations = translations[lang];
   const fetchFailedMessage = useRef(t.errors.fetchFailed);
