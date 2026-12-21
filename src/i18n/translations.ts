@@ -84,11 +84,9 @@ export interface Translations {
       downloadJson: string;
       copySummary: string;
       copied: string;
-      csvNote: string;
       exportUnits: string;
       metric: string;
       imperial: string;
-      csvNoteImperial: string;
       source: string;
       range: string;
       on: string;
@@ -232,11 +230,9 @@ export const translations: Record<Language, Translations> = {
         downloadJson: 'Download JSON',
         copySummary: 'Copy Summary',
         copied: 'Copied to clipboard!',
-        csvNote: 'CSV/JSON values in metric units (°C, mm, km/h).',
         exportUnits: 'Export units',
         metric: 'Metric °C',
         imperial: 'Imperial °F',
-        csvNoteImperial: 'CSV/JSON values in imperial units (°F, inches, mph).',
         source: 'Open-Meteo archive (ERA5 reanalysis). Recent ~5 days may not be included yet.',
         range: 'Range',
         on: 'on',
@@ -378,11 +374,9 @@ export const translations: Record<Language, Translations> = {
         downloadJson: '下载 JSON',
         copySummary: '复制摘要',
         copied: '已复制到剪贴板！',
-        csvNote: 'CSV/JSON 数值采用公制单位（°C、毫米、km/h）。',
         exportUnits: '导出单位',
         metric: '公制 °C',
         imperial: '英制 °F',
-        csvNoteImperial: 'CSV/JSON 数值采用英制单位（°F、英寸、mph）。',
         source: 'Open-Meteo 历史数据存档（ERA5 再分析），最近约 5 天的数据可能尚未包含。',
         range: '范围',
         on: '于',

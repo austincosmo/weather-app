@@ -54,11 +54,9 @@ interface HistoryTabProps {
       downloadJson: string;
       copySummary: string;
       copied: string;
-      csvNote: string;
       exportUnits: string;
       metric: string;
       imperial: string;
-      csvNoteImperial: string;
       source: string;
       range: string;
       on: string;
@@ -561,9 +559,6 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
           </div>
           </div>
         </div>
-        <p className="text-white/40 text-xs sm:text-sm leading-relaxed">
-          {exportUnit === 'imperial' ? t.output.csvNoteImperial : t.output.csvNote}
-        </p>
         <p className="text-white/40 text-xs sm:text-sm leading-relaxed mt-2">
           {t.output.source}
         </p>
