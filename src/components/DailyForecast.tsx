@@ -88,14 +88,14 @@ export const DailyForecast = ({ data, t, tDays, lang, temperatureUnit }: DailyFo
           return (
             <div
               key={index}
-              className="flex items-center justify-between p-4 sm:p-5 bg-white/5 rounded-2xl backdrop-blur-sm border border-white/10"
+              className="flex items-center justify-between gap-3 px-3 py-3 sm:px-4 sm:py-3.5 bg-white/5 rounded-2xl backdrop-blur-sm border border-white/10"
             >
-              <div className="flex items-center gap-4 sm:gap-5 flex-1">
-                <div className="text-white font-medium text-sm sm:text-base w-20 sm:w-24">
+              <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+                <div className="text-white font-medium text-sm sm:text-base w-[4.5rem] sm:w-24 shrink-0">
                   {formatDate(day.date)}
                 </div>
 
-                <div className="flex items-center gap-3 sm:gap-4">
+                <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                   <WeatherIcon code={day.weatherCode} isDay={1} size={26} className="shrink-0" />
                   <span className="text-white/80 text-sm hidden sm:block">
                     {getWeatherDescription(day.weatherCode, lang)}
@@ -103,29 +103,29 @@ export const DailyForecast = ({ data, t, tDays, lang, temperatureUnit }: DailyFo
                 </div>
               </div>
 
-              <div className="flex items-center gap-6 sm:gap-8">
+              <div className="flex items-center gap-4 sm:gap-6 shrink-0">
                 <div className="text-blue-200 text-xs sm:text-sm flex items-center gap-1">
                   <span className="text-current" aria-hidden="true">•</span>
                   <span>{day.precipitation.toFixed(1)} mm</span>
                 </div>
 
                 {/* Apple-style temperature range bar */}
-                <div className="hidden sm:flex items-center gap-2 w-40 sm:w-48">
+                <div className="hidden sm:flex items-center gap-2 w-36 md:w-48">
                   <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
                     <div
                       className="h-full bg-gradient-to-r from-white via-white to-white drop-shadow-sm"
                       style={{ width: `${Math.max(width, 4)}%`, transform: `translateX(${start}%)` }}
                     />
                   </div>
-                  <div className="text-white font-semibold text-sm text-right w-12">
+                  <div className="text-white font-semibold text-sm text-right w-10">
                     {Math.round(day.maxTemp)}°{unitSymbol}
                   </div>
-                  <div className="text-white/50 text-sm text-left w-12">
+                  <div className="text-white/50 text-sm text-left w-10">
                     {Math.round(day.minTemp)}°{unitSymbol}
                   </div>
                 </div>
 
-                <div className="flex flex-col items-end gap-1">
+                <div className="flex sm:hidden flex-col items-end gap-0.5">
                   <div className="text-white font-semibold text-sm sm:text-base">
                     {Math.round(day.maxTemp)}°{unitSymbol}
                   </div>

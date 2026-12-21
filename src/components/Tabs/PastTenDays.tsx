@@ -263,13 +263,13 @@ export const PastTenDays = ({ lat, lon, unit, lang, activeTab, t }: PastTenDaysP
           return (
             <div
               key={index}
-              className="flex items-center justify-between p-4 sm:p-5 bg-white/5 rounded-2xl backdrop-blur-sm border border-white/10"
+              className="flex items-center justify-between gap-3 px-3 py-3 sm:px-4 sm:py-3.5 bg-white/5 rounded-2xl backdrop-blur-sm border border-white/10"
             >
-              <div className="flex items-center gap-4 sm:gap-5 flex-1">
-                <div className="text-white font-medium text-sm sm:text-base w-20 sm:w-24">
+              <div className="flex items-center gap-2 sm:gap-3 min-w-0 min-w-0">
+                <div className="text-white font-medium text-sm sm:text-base w-[5.5rem] sm:w-28 shrink-0">
                   {formatCalendarDate(day.date, lang)}
                 </div>
-                <div className="flex items-center gap-3 sm:gap-4">
+                <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                   <WeatherIcon code={day.weatherCode} isDay={1} size={26} className="shrink-0" />
                   <span className="text-white/80 text-sm hidden sm:block">
                     {getWeatherDescription(day.weatherCode, lang)}
@@ -277,7 +277,7 @@ export const PastTenDays = ({ lat, lon, unit, lang, activeTab, t }: PastTenDaysP
                 </div>
               </div>
 
-              <div className="flex items-center gap-6 sm:gap-8">
+              <div className="flex items-center gap-3 sm:gap-5 shrink-0">
                 {day.precipitation > 0 && (
                   <div className="text-blue-200 text-xs sm:text-sm flex items-center gap-1">
                     <span className="text-current" aria-hidden="true">•</span>
@@ -285,8 +285,8 @@ export const PastTenDays = ({ lat, lon, unit, lang, activeTab, t }: PastTenDaysP
                   </div>
                 )}
 
-                <div className="flex items-center gap-2 w-32 sm:w-40 lg:w-48">
-                  <span className="text-white/50 text-[10px] sm:text-sm text-left w-12 shrink-0">
+                <div className="flex items-center gap-1.5 sm:gap-2 w-28 sm:w-44 lg:w-52">
+                  <span className="text-white/50 text-[10px] sm:text-sm text-right w-9 shrink-0">
                     {Math.round(day.minTemp)}°{symbol}
                   </span>
                   <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden shrink-0 min-w-[20px]">
@@ -295,7 +295,7 @@ export const PastTenDays = ({ lat, lon, unit, lang, activeTab, t }: PastTenDaysP
                       style={{ width: `${Math.max(width, 4)}%`, transform: `translateX(${start}%)` }}
                     />
                   </div>
-                  <span className="text-white font-semibold text-[10px] sm:text-sm text-right w-12 shrink-0">
+                  <span className="text-white font-semibold text-[10px] sm:text-sm text-left w-9 shrink-0">
                     {Math.round(day.maxTemp)}°{symbol}
                   </span>
                 </div>
@@ -305,19 +305,19 @@ export const PastTenDays = ({ lat, lon, unit, lang, activeTab, t }: PastTenDaysP
         })}
 
         {todayEntry && (
-          <div className="flex items-center justify-between p-4 sm:p-5 bg-amber-500/10 rounded-2xl backdrop-blur-sm border border-amber-500/40 border-t-2 border-amber-400/90">
-            <div className="flex items-center gap-4 sm:gap-5 flex-1">
-              <div className="text-amber-300 font-medium text-sm sm:text-base w-20 sm:w-24">
+          <div className="flex items-center justify-between gap-3 px-3 py-3 sm:px-4 sm:py-3.5 bg-amber-500/10 rounded-2xl backdrop-blur-sm border border-amber-500/40 border-t-2 border-amber-400/90">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0 min-w-0">
+              <div className="text-amber-300 font-medium text-sm sm:text-base w-[5.5rem] sm:w-28 shrink-0">
                 {t.today}
               </div>
-              <div className="flex items-center gap-3 sm:gap-4">
+              <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                 <WeatherIcon code={todayEntry.weatherCode} isDay={1} size={26} className="shrink-0" />
                 <span className="text-white/80 text-sm hidden sm:block">
                   {getWeatherDescription(todayEntry.weatherCode, lang)}
                 </span>
               </div>
             </div>
-            <div className="flex items-center gap-6 sm:gap-8">
+            <div className="flex items-center gap-3 sm:gap-5 shrink-0">
               {todayEntry.precipitation > 0 && (
                 <div className="text-blue-200 text-xs sm:text-sm flex items-center gap-1">
                   <span className="text-current" aria-hidden="true">•</span>
@@ -325,8 +325,8 @@ export const PastTenDays = ({ lat, lon, unit, lang, activeTab, t }: PastTenDaysP
                 </div>
               )}
               {todayBar && (
-                <div className="flex items-center gap-2 w-32 sm:w-40 lg:w-48">
-                  <span className="text-amber-200/90 text-[10px] sm:text-sm text-left w-12 shrink-0">
+                <div className="flex items-center gap-1.5 sm:gap-2 w-28 sm:w-44 lg:w-52">
+                  <span className="text-amber-200/90 text-[10px] sm:text-sm text-right w-9 shrink-0">
                     {Math.round(todayEntry.minTemp)}°{symbol}
                   </span>
                   <div className="flex-1 h-1.5 rounded-full bg-amber-500/30 overflow-hidden shrink-0 min-w-[20px]">
@@ -335,7 +335,7 @@ export const PastTenDays = ({ lat, lon, unit, lang, activeTab, t }: PastTenDaysP
                       style={{ width: `${Math.max(todayBar.width, 4)}%`, transform: `translateX(${todayBar.start}%)` }}
                     />
                   </div>
-                  <span className="text-amber-300 font-semibold text-[10px] sm:text-sm text-right w-12 shrink-0">
+                  <span className="text-amber-300 font-semibold text-[10px] sm:text-sm text-left w-9 shrink-0">
                     {Math.round(todayEntry.maxTemp)}°{symbol}
                   </span>
                 </div>
