@@ -13,6 +13,23 @@ const STATIC_CITIES = new Set([
 const citySlug = (city: string) =>
   city.split(',')[0].trim().toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
+
+/** Reverse-geocoded addresses can be very long ("Shenzheng Automotive
+ *  Maintenance Tower, 42, Maling, ..., Shenzhen, Guangdong, 518000, China").
+ *  Extract the city segment for photo lookup: a curated static city found
+ *  anywhere in the address wins; otherwise a long/digit-bearing first
+ *  segment falls back to the city position (3rd from end, postal removed). */
+const photoCityName = (city: string): string => {
+  const segments = city.split(',').map((x) => x.trim()).filter(Boolean);
+  for (const seg of segments) {
+    if (STATIC_CITIES.has(citySlug(seg))) return seg;
+  }
+  const first = segments[0] ?? city;
+  if (first.length <= 40 && !/\d/.test(first)) return city;
+  const noPostal = segments.filter((x) => !/^\d+$/.test(x));
+  return noPostal[Math.max(0, noPostal.length - 3)] ?? first;
+};
+
 interface CityPhotoProps {
   /** Display name, e.g. "Beijing, China" or "San Jose". */
   city: string;
@@ -31,11 +48,12 @@ interface CityPhotoProps {
 export const CityPhoto = ({ city, credit, onShownChange }: CityPhotoProps) => {
   const [loaded, setLoaded] = useState(false);
   const [visible, setVisible] = useState(true);
-  const slug = citySlug(city);
+  const photoName = photoCityName(city);
+  const slug = citySlug(photoName);
   const [src, setSrc] = useState(
     STATIC_CITIES.has(slug)
       ? `/cities/${slug}.jpg`
-      : `/city-photo?name=${encodeURIComponent(city)}`,
+      : `/city-photo?name=${encodeURIComponent(photoName)}`,
   );
 
   useEffect(() => {
@@ -57,9 +75,9 @@ export const CityPhoto = ({ city, credit, onShownChange }: CityPhotoProps) => {
         onLoad={() => setLoaded(true)}
         onError={() => {
           if (src.startsWith('/cities/')) {
-            setSrc(`/city-photo?name=${encodeURIComponent(city)}`);
+            setSrc(`/city-photo?name=${encodeURIComponent(photoName)}`);
           } else if (src.startsWith('/city-photo')) {
-            setSrc(`https://weather.digitalenergy.work/city-photo?name=${encodeURIComponent(city)}`);
+            setSrc(`https://weather.digitalenergy.work/city-photo?name=${encodeURIComponent(photoName)}`);
           } else {
             setVisible(false);
           }
