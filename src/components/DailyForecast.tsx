@@ -88,7 +88,7 @@ export const DailyForecast = ({ data, t, tDays, lang, temperatureUnit }: DailyFo
           return (
             <div
               key={index}
-              className="flex items-center justify-between gap-3 px-3 py-3 sm:grid sm:grid-cols-[7.5rem_minmax(0,1fr)_auto_minmax(11rem,18rem)_auto] sm:gap-5 sm:px-4 sm:py-3.5 bg-white/5 rounded-2xl backdrop-blur-sm border border-white/10"
+              className="flex items-center justify-between gap-3 px-3 py-3 sm:grid sm:grid-cols-[9rem_minmax(0,1fr)_auto_minmax(11rem,18rem)_auto] sm:gap-5 sm:px-4 sm:py-3.5 bg-white/5 rounded-2xl backdrop-blur-sm border border-white/10"
             >
               <div className="flex items-center gap-3 sm:contents">
                 <div className="text-white font-medium text-sm sm:text-base whitespace-nowrap shrink-0">

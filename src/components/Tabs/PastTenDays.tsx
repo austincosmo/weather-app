@@ -271,7 +271,7 @@ export const PastTenDays = ({ lat, lon, unit, lang, activeTab, t }: PastTenDaysP
                 </div>
                 <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                   <WeatherIcon code={day.weatherCode} isDay={1} size={26} className="shrink-0" />
-                  <span className="text-white/80 text-sm hidden sm:block">
+                  <span className="text-white/80 text-sm hidden sm:block whitespace-nowrap">
                     {getWeatherDescription(day.weatherCode, lang)}
                   </span>
                 </div>
@@ -314,7 +314,7 @@ export const PastTenDays = ({ lat, lon, unit, lang, activeTab, t }: PastTenDaysP
               </div>
               <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                 <WeatherIcon code={todayEntry.weatherCode} isDay={1} size={26} className="shrink-0" />
-                <span className="text-white/80 text-sm hidden sm:block">
+                <span className="text-white/80 text-sm hidden sm:block whitespace-nowrap">
                   {getWeatherDescription(todayEntry.weatherCode, lang)}
                 </span>
               </div>

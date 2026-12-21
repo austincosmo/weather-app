@@ -4,14 +4,17 @@ A beautiful, modern weather forecast application built with React, TypeScript, T
 
 ## Features ✨
 
-- **Location Search**: Search for weather in any city worldwide (e.g., New York, London, Tokyo, Paris)
-- **Default Location**: Automatically loads San Jose, CA weather on startup
-- **Real-time Weather Data**: Get current weather conditions for any location
-- **Hourly Forecast**: View detailed hourly weather predictions for the next 24 hours
-- **7-Day Forecast**: Plan ahead with a comprehensive 7-day weather outlook
-- **Beautiful UI**: Modern glassmorphism design with smooth animations
-- **Responsive Design**: Works perfectly on desktop, tablet, and mobile devices
-- **No API Key Required**: Uses free Open-Meteo API
+- **Bilingual UI**: Full English / 中文 interface with a language toggle, plus °C/°F unit switching
+- **Location Search**: Search any city worldwide with autocomplete suggestions, or use your current location (reverse-geocoded)
+- **City Photo**: A photo card for the selected city (curated images for major cities, automatic Wikipedia lookup for others)
+- **Current Conditions**: Temperature, feels-like, humidity, wind speed/direction, precipitation, UV index, air quality (AQI + PM2.5), sunrise/sunset
+- **Forecast Tab**: Hourly forecast chart for the next 24 hours and a 7-day outlook with temperature range bars
+- **Past 10 Days Tab**: The last 10 days of observed weather — trend chart plus daily rows with condition, precipitation, and low–high range bars
+- **History Tab**: Historical weather from the ERA5 reanalysis archive (back to 1940) — presets for last 30/90 days, 12 months, same month last year, or a custom date range; chart with daily mean, min–max band, rain bars, and humidity line; summary tiles (average/high/low temperature, humidity, max wind, rain total, hottest/coldest, heating/cooling degree days)
+- **Downloadable Data**: Export history as CSV or JSON with full daily rows (temperature max/mean/min, humidity max/mean/min, precipitation, max wind), in metric (°C, mm, km/h) or imperial (°F, inches, mph) units, or copy a text summary
+- **Beautiful UI**: Apple Weather-style glassmorphism, condition-aware animated backgrounds
+- **Responsive Design**: Works on desktop, tablet, and mobile; installable as a PWA
+- **No API Key Required**: Uses the free Open-Meteo API
 
 ## Tech Stack 🛠️
 
@@ -19,7 +22,7 @@ A beautiful, modern weather forecast application built with React, TypeScript, T
 - **Build Tool**: Vite
 - **Styling**: Tailwind CSS with custom glassmorphism effects
 - **Package Manager**: pnpm
-- **Weather API**: [Open-Meteo](https://open-meteo.com/) - Free weather API
+- **Weather API**: [Open-Meteo](https://open-meteo.com/) forecast + ERA5 archive APIs - free, no key
 - **Geocoding**: OpenStreetMap Nominatim API
 
 ## Installation 📦
@@ -45,11 +48,11 @@ pnpm run dev
 
 1. When you first open the app, it will request permission to access your location
 2. Allow location access to get weather data for your current location
-3. The app will display:
-   - Current weather conditions with temperature, humidity, wind speed, and precipitation
-   - Hourly forecast for the next 24 hours
-   - 7-day forecast with min/max temperatures, precipitation, and sunrise/sunset times
-4. Click the "Refresh Data" button to update the weather information
+3. The app will display current conditions and a detail panel, with three tabs:
+   - **Forecast** — hourly chart and 7-day forecast with min/max temperatures, precipitation, and sunrise/sunset times
+   - **Past 10 Days** — recent observed weather with a trend chart and daily rows
+   - **History** — pick a preset or custom range, view the chart and summary tiles, then download CSV/JSON (metric or imperial) or copy the summary
+4. Switch language （中文/EN) and units (°C/°F) from the header; share links carry city, language, and unit in the URL
 
 ## Project Structure 📁
 
