@@ -532,7 +532,7 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
 
       {/* Output: download / copy */}
       <div className="glass-card p-5 sm:p-6 mb-6">
-        <div className="flex flex-wrap gap-3 mb-4">
+        <div className="flex flex-wrap items-center gap-3 mb-4">
           <button onClick={handleDownloadCsv} disabled={loading || !chartPoints.length} className="glass-btn px-4 py-2 text-sm font-medium">
             {t.output.downloadCsv}
           </button>
@@ -543,8 +543,7 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
             {t.output.copySummary}
           </button>
           {copiedAt && <span className="text-green-400 text-xs sm:text-sm self-center">{t.output.copied}</span>}
-        </div>
-        <div className="flex flex-wrap items-center gap-3 mb-3">
+          <div className="flex items-center gap-3 ml-auto">
           <span className="text-white/50 text-xs sm:text-sm">{t.output.exportUnits}</span>
           <div className="segmented-control" role="group" aria-label={t.output.exportUnits}>
             {(['metric', 'imperial'] as const).map((u) => (
@@ -559,6 +558,7 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
                 {u === 'metric' ? t.output.metric : t.output.imperial}
               </button>
             ))}
+          </div>
           </div>
         </div>
         <p className="text-white/40 text-xs sm:text-sm leading-relaxed">
