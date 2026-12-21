@@ -38,6 +38,8 @@ interface HistoryTabProps {
       avgHigh: string;
       avgLow: string;
       avgHumidity: string;
+      avgMean: string;
+      maxWind: string;
       rainTotal: string;
       rainyDays: string;
       hottest: string;
@@ -53,6 +55,10 @@ interface HistoryTabProps {
       copySummary: string;
       copied: string;
       csvNote: string;
+      exportUnits: string;
+      metric: string;
+      imperial: string;
+      csvNoteImperial: string;
       source: string;
       range: string;
       on: string;
@@ -143,6 +149,12 @@ const validateRange = (start: string, end: string, today: string, t: HistoryTabP
 export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: HistoryTabProps) => {
   // Hooks run unconditionally; the early return happens below them.
   const symbol = unitSymbol(unit);
+  const [exportUnit, setExportUnit] = useState<'metric' | 'imperial'>(
+    unit === 'fahrenheit' ? 'imperial' : 'metric'
+  );
+  useEffect(() => {
+    setExportUnit(unit === 'fahrenheit' ? 'imperial' : 'metric');
+  }, [unit]);
   const [range, setRange] = useState<{ start: string; end: string } | null>(null);
   const [preset, setPreset] = useState<PresetId | null>(null);
   const [customStart, setCustomStart] = useState('');
@@ -251,13 +263,15 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
     const avgHigh = mean(data.map((d) => d.tempMax));
     const avgLow = mean(data.map((d) => d.tempMin));
     const avgHumidity = mean(data.map((d) => d.rhMean));
+    const avgMean = mean(data.map((d) => d.tempMean));
+    const windiest = data.reduce((a, b) => (b.windMax > a.windMax ? b : a), data[0]);
     const rainTotal = data.reduce((a, d) => a + d.precip, 0);
     const rainyDays = data.filter((d) => d.precip > 0).length;
     const hottest = data.reduce((a, b) => (b.tempMax > a.tempMax ? b : a), data[0]);
     const coldest = data.reduce((a, b) => (b.tempMin < a.tempMin ? b : a), data[0]);
     const hdd = data.reduce((a, d) => a + Math.max(0, 18 - d.tempMean), 0);
     const cdd = data.reduce((a, d) => a + Math.max(0, d.tempMean - 18), 0);
-    return { avgHigh, avgLow, avgHumidity, rainTotal, rainyDays, hottest, coldest, hdd, cdd };
+    return { avgHigh, avgLow, avgHumidity, avgMean, windiest, rainTotal, rainyDays, hottest, coldest, hdd, cdd };
   }, [data]);
 
   const formatTemp = (celsius: number) => `${Math.round(convertTemp(celsius, unit))}°${symbol}`;
@@ -281,33 +295,46 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
 
   const handleDownloadCsv = useCallback(() => {
     if (!data?.length) return;
-    const headers = ['date', 'temp_max_c', 'temp_mean_c', 'temp_min_c', 'rh_max_pct', 'rh_mean_pct', 'rh_min_pct', 'precip_mm', 'wind_max_kmh'];
+    const imp = exportUnit === 'imperial';
+    const headers = imp
+      ? ['date', 'temp_max_f', 'temp_mean_f', 'temp_min_f', 'rh_max_pct', 'rh_mean_pct', 'rh_min_pct', 'precip_in', 'wind_max_mph']
+      : ['date', 'temp_max_c', 'temp_mean_c', 'temp_min_c', 'rh_max_pct', 'rh_mean_pct', 'rh_min_pct', 'precip_mm', 'wind_max_kmh'];
     const rows = data.map((d) => [
       d.date,
-      d.tempMax.toFixed(1),
-      d.tempMean.toFixed(1),
-      d.tempMin.toFixed(1),
+      (imp ? convertTemp(d.tempMax, 'fahrenheit') : d.tempMax).toFixed(1),
+      (imp ? convertTemp(d.tempMean, 'fahrenheit') : d.tempMean).toFixed(1),
+      (imp ? convertTemp(d.tempMin, 'fahrenheit') : d.tempMin).toFixed(1),
       d.rhMax.toFixed(1),
       d.rhMean.toFixed(1),
       d.rhMin.toFixed(1),
-      d.precip.toFixed(1),
-      d.windMax.toFixed(1),
+      imp ? (d.precip / 25.4).toFixed(2) : d.precip.toFixed(1),
+      (imp ? d.windMax * 0.621371 : d.windMax).toFixed(1),
     ].join(','));
     downloadFile([headers.join(','), ...rows].join('\n'), 'text/csv', `${fileBase}.csv`);
-  }, [data, fileBase]);
+  }, [data, fileBase, exportUnit]);
 
   const handleDownloadJson = useCallback(() => {
     if (!data?.length) return;
+    const imp = exportUnit === 'imperial';
     const payload = {
       city,
-      unit: 'metric',
+      unit: imp ? 'imperial (°F, inches, mph)' : 'metric (°C, mm, km/h)',
       start_date: range?.start,
       end_date: range?.end,
       source: 'Open-Meteo archive (ERA5 reanalysis)',
-      daily: data,
+      daily: imp
+        ? data.map((d) => ({
+            ...d,
+            tempMax: Number(convertTemp(d.tempMax, 'fahrenheit').toFixed(1)),
+            tempMean: Number(convertTemp(d.tempMean, 'fahrenheit').toFixed(1)),
+            tempMin: Number(convertTemp(d.tempMin, 'fahrenheit').toFixed(1)),
+            precip: Number((d.precip / 25.4).toFixed(2)),
+            windMax: Number((d.windMax * 0.621371).toFixed(1)),
+          }))
+        : data,
     };
     downloadFile(JSON.stringify(payload, null, 2), 'application/json', `${fileBase}.json`);
-  }, [data, city, range, fileBase]);
+  }, [data, city, range, fileBase, exportUnit]);
 
   const handleCopySummary = async () => {
     const s = summary;
@@ -468,9 +495,15 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
       {/* Summary tiles */}
       {summary && (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 mb-6">
+          {renderTile(t.summary.avgMean, formatTemp(summary.avgMean), '')}
           {renderTile(t.summary.avgHigh, formatTemp(summary.avgHigh), '')}
           {renderTile(t.summary.avgLow, formatTemp(summary.avgLow), '')}
           {renderTile(t.summary.avgHumidity, `${Math.round(summary.avgHumidity)}%`, '')}
+          {renderTile(
+            t.summary.maxWind,
+            `${Math.round(summary.windiest.windMax)} km/h`,
+            `${t.output.on} ${formatCalendarDate(summary.windiest.date, lang)}`
+          )}
           {renderTile(
             t.summary.rainTotal,
             `${summary.rainTotal.toFixed(1)} mm`,
@@ -511,8 +544,25 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
           </button>
           {copiedAt && <span className="text-green-400 text-xs sm:text-sm self-center">{t.output.copied}</span>}
         </div>
+        <div className="flex flex-wrap items-center gap-3 mb-3">
+          <span className="text-white/50 text-xs sm:text-sm">{t.output.exportUnits}</span>
+          <div className="segmented-control" role="group" aria-label={t.output.exportUnits}>
+            {(['metric', 'imperial'] as const).map((u) => (
+              <button
+                key={u}
+                onClick={() => setExportUnit(u)}
+                aria-pressed={exportUnit === u}
+                className={`segment-btn min-h-[36px] transition-colors duration-200 ${
+                  exportUnit === u ? 'bg-white/30 text-white shadow-sm' : 'text-white/60 hover:text-white'
+                }`}
+              >
+                {u === 'metric' ? t.output.metric : t.output.imperial}
+              </button>
+            ))}
+          </div>
+        </div>
         <p className="text-white/40 text-xs sm:text-sm leading-relaxed">
-          {t.output.csvNote}
+          {exportUnit === 'imperial' ? t.output.csvNoteImperial : t.output.csvNote}
         </p>
         <p className="text-white/40 text-xs sm:text-sm leading-relaxed mt-2">
           {t.output.source}

@@ -68,6 +68,8 @@ export interface Translations {
       avgHigh: string;
       avgLow: string;
       avgHumidity: string;
+      avgMean: string;
+      maxWind: string;
       rainTotal: string;
       rainyDays: string;
       hottest: string;
@@ -83,6 +85,10 @@ export interface Translations {
       copySummary: string;
       copied: string;
       csvNote: string;
+      exportUnits: string;
+      metric: string;
+      imperial: string;
+      csvNoteImperial: string;
       source: string;
       range: string;
       on: string;
@@ -210,6 +216,8 @@ export const translations: Record<Language, Translations> = {
         avgHigh: 'Avg High',
         avgLow: 'Avg Low',
         avgHumidity: 'Avg Humidity',
+        avgMean: 'Avg Temp',
+        maxWind: 'Max Wind',
         rainTotal: 'Rain Total',
         rainyDays: 'Rainy Days',
         hottest: 'Hottest',
@@ -224,7 +232,11 @@ export const translations: Record<Language, Translations> = {
         downloadJson: 'Download JSON',
         copySummary: 'Copy Summary',
         copied: 'Copied to clipboard!',
-        csvNote: 'CSV values are in metric units (°C, mm, km/h).',
+        csvNote: 'CSV/JSON values in metric units (°C, mm, km/h).',
+        exportUnits: 'Export units',
+        metric: 'Metric °C',
+        imperial: 'Imperial °F',
+        csvNoteImperial: 'CSV/JSON values in imperial units (°F, inches, mph).',
         source: 'Open-Meteo archive (ERA5 reanalysis). Recent ~5 days may not be included yet.',
         range: 'Range',
         on: 'on',
@@ -350,6 +362,8 @@ export const translations: Record<Language, Translations> = {
         avgHigh: '平均最高温',
         avgLow: '平均最低温',
         avgHumidity: '平均湿度',
+        avgMean: '平均气温',
+        maxWind: '最大风速',
         rainTotal: '降水总量',
         rainyDays: '雨天天数',
         hottest: '最高气温',
@@ -364,7 +378,11 @@ export const translations: Record<Language, Translations> = {
         downloadJson: '下载 JSON',
         copySummary: '复制摘要',
         copied: '已复制到剪贴板！',
-        csvNote: 'CSV 数值采用公制单位（°C、毫米、km/h）。',
+        csvNote: 'CSV/JSON 数值采用公制单位（°C、毫米、km/h）。',
+        exportUnits: '导出单位',
+        metric: '公制 °C',
+        imperial: '英制 °F',
+        csvNoteImperial: 'CSV/JSON 数值采用英制单位（°F、英寸、mph）。',
         source: 'Open-Meteo 历史数据存档（ERA5 再分析），最近约 5 天的数据可能尚未包含。',
         range: '范围',
         on: '于',

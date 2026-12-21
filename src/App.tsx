@@ -376,12 +376,9 @@ const formatPrecip = (mm: number): string => (mm < 10 ? mm.toFixed(1) : Math.rou
               <CityPhoto key={city} city={city} credit={t.common.photoCredit} onShownChange={setPhotoShown} />
             </div>
 
-            {/* Tab bar under the hero */}
-            <TabBar activeTab={activeTab} onChange={setActiveTab} t={t.tabs} />
-
             <div className="mb-10 animate-fade-in stagger-3">
-            {/* Current-conditions detail panel — always visible under the tab bar, on all tabs */}
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6 animate-fade-in stagger-3">
+            {/* Current-conditions detail panel — always visible above the tab bar, on all tabs */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8 animate-fade-in stagger-3">
                   <BentoTile label={t.currentWeather.feelsLike} value={Math.round(current.apparent_temperature)} unit={`°${temperatureSymbol}`} sub={t.currentWeather.feelsLike} />
                   <BentoTile label={t.currentWeather.humidity} value={current.relative_humidity_2m} unit="%" sub={t.currentWeather.humidity} />
                   <BentoTile label={t.currentWeather.windSpeed} value={Math.round(current.wind_speed_10m)} unit={windUnit} sub={t.currentWeather.windSpeed} />
@@ -413,6 +410,11 @@ const formatPrecip = (mm: number): string => (mm < 10 ? mm.toFixed(1) : Math.rou
                     sub={`${t.sunset} ${new Date(weatherData.daily.sunset[0]).toLocaleTimeString(lang === 'zh' ? 'zh-CN' : 'en-US', { hour: 'numeric', minute: '2-digit' })}`}
                   />
                 </div>
+
+            {/* Tab bar under the detail panel */}
+            <div className="mb-8">
+              <TabBar activeTab={activeTab} onChange={setActiveTab} t={t.tabs} />
+            </div>
 
             {activeTab === 'forecast' && (
               <>

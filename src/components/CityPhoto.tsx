@@ -35,7 +35,7 @@ export const CityPhoto = ({ city, credit, onShownChange }: CityPhotoProps) => {
   const [src, setSrc] = useState(
     STATIC_CITIES.has(slug)
       ? `/cities/${slug}.jpg`
-      : `https://weather.digitalenergy.work/city-photo?name=${encodeURIComponent(city)}`,
+      : `/city-photo?name=${encodeURIComponent(city)}`,
   );
 
   useEffect(() => {
@@ -57,6 +57,8 @@ export const CityPhoto = ({ city, credit, onShownChange }: CityPhotoProps) => {
         onLoad={() => setLoaded(true)}
         onError={() => {
           if (src.startsWith('/cities/')) {
+            setSrc(`/city-photo?name=${encodeURIComponent(city)}`);
+          } else if (src.startsWith('/city-photo')) {
             setSrc(`https://weather.digitalenergy.work/city-photo?name=${encodeURIComponent(city)}`);
           } else {
             setVisible(false);
