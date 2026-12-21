@@ -460,7 +460,7 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
       <HistoryChart points={chartPoints} unit={unit} lang={lang} mode={isMonthly ? 'monthly' : 'daily'} showRh={showRh} />
 
       {/* Chart legend (RH line toggles on/off) */}
-      <div className="flex flex-wrap gap-5 sm:gap-8 mt-6 text-xs sm:text-sm">
+      <div className="flex flex-wrap gap-5 sm:gap-8 mt-6 mb-8 text-xs sm:text-sm">
         <div className="flex items-center gap-2 text-white/70">
           <svg width="18" height="18" aria-hidden="true">
             <line x1="2" y1="9" x2="16" y2="9" stroke="white" strokeWidth="2.5" strokeLinecap="round" />
@@ -530,18 +530,8 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
 
       {/* Output: download / copy */}
       <div className="glass-card p-5 sm:p-6 mb-6">
-        <div className="flex flex-wrap items-center gap-3 mb-4">
-          <button onClick={handleDownloadCsv} disabled={loading || !chartPoints.length} className="glass-btn px-4 py-2 text-sm font-medium">
-            {t.output.downloadCsv}
-          </button>
-          <button onClick={handleDownloadJson} disabled={loading || !chartPoints.length} className="glass-btn px-4 py-2 text-sm font-medium">
-            {t.output.downloadJson}
-          </button>
-          <button onClick={handleCopySummary} disabled={loading || !summary} className="glass-btn px-4 py-2 text-sm font-medium">
-            {t.output.copySummary}
-          </button>
-          {copiedAt && <span className="text-green-400 text-xs sm:text-sm self-center">{t.output.copied}</span>}
-          <div className="flex items-center gap-3 ml-auto">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-3 mr-2">
           <span className="text-white/50 text-xs sm:text-sm">{t.output.exportUnits}</span>
           <div className="segmented-control" role="group" aria-label={t.output.exportUnits}>
             {(['metric', 'imperial'] as const).map((u) => (
@@ -558,10 +548,17 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
             ))}
           </div>
           </div>
+          <button onClick={handleDownloadCsv} disabled={loading || !chartPoints.length} className="glass-btn px-4 py-2 text-sm font-medium">
+            {t.output.downloadCsv}
+          </button>
+          <button onClick={handleDownloadJson} disabled={loading || !chartPoints.length} className="glass-btn px-4 py-2 text-sm font-medium">
+            {t.output.downloadJson}
+          </button>
+          <button onClick={handleCopySummary} disabled={loading || !summary} className="glass-btn px-4 py-2 text-sm font-medium">
+            {t.output.copySummary}
+          </button>
+          {copiedAt && <span className="text-green-400 text-xs sm:text-sm self-center">{t.output.copied}</span>}
         </div>
-        <p className="text-white/40 text-xs sm:text-sm leading-relaxed mt-2">
-          {t.output.source}
-        </p>
       </div>
     </div>
   );
