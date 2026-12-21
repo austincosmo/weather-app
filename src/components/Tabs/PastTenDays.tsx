@@ -263,10 +263,10 @@ export const PastTenDays = ({ lat, lon, unit, lang, activeTab, t }: PastTenDaysP
           return (
             <div
               key={index}
-              className="flex items-center justify-between gap-3 px-3 py-3 sm:px-4 sm:py-3.5 bg-white/5 rounded-2xl backdrop-blur-sm border border-white/10"
+              className="flex items-center justify-between gap-3 px-3 py-3 sm:grid sm:grid-cols-[7.5rem_minmax(0,1fr)_auto_minmax(11rem,18rem)] sm:gap-5 sm:px-4 sm:py-3.5 bg-white/5 rounded-2xl backdrop-blur-sm border border-white/10"
             >
               <div className="flex items-center gap-2 sm:gap-3 min-w-0 min-w-0">
-                <div className="text-white font-medium text-sm sm:text-base w-[5.5rem] sm:w-28 shrink-0">
+                <div className="text-white font-medium text-sm sm:text-base whitespace-nowrap shrink-0">
                   {formatCalendarDate(day.date, lang)}
                 </div>
                 <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -277,15 +277,17 @@ export const PastTenDays = ({ lat, lon, unit, lang, activeTab, t }: PastTenDaysP
                 </div>
               </div>
 
-              <div className="flex items-center gap-3 sm:gap-5 shrink-0">
-                {day.precipitation > 0 && (
+              <div className="flex items-center gap-3 sm:contents">
+                {day.precipitation > 0 ? (
                   <div className="text-blue-200 text-xs sm:text-sm flex items-center gap-1">
                     <span className="text-current" aria-hidden="true">•</span>
                     <span>{day.precipitation.toFixed(1)} {t.precip}</span>
                   </div>
+                ) : (
+                  <span className="hidden sm:block" aria-hidden="true" />
                 )}
 
-                <div className="flex items-center gap-1.5 sm:gap-2 w-28 sm:w-44 lg:w-52">
+                <div className="flex items-center gap-1.5 sm:gap-2 w-28 sm:w-full">
                   <span className="text-white/50 text-[10px] sm:text-sm text-right w-9 shrink-0">
                     {Math.round(day.minTemp)}°{symbol}
                   </span>
@@ -305,9 +307,9 @@ export const PastTenDays = ({ lat, lon, unit, lang, activeTab, t }: PastTenDaysP
         })}
 
         {todayEntry && (
-          <div className="flex items-center justify-between gap-3 px-3 py-3 sm:px-4 sm:py-3.5 bg-amber-500/10 rounded-2xl backdrop-blur-sm border border-amber-500/40 border-t-2 border-amber-400/90">
+          <div className="flex items-center justify-between gap-3 px-3 py-3 sm:grid sm:grid-cols-[7.5rem_minmax(0,1fr)_auto_minmax(11rem,18rem)] sm:gap-5 sm:px-4 sm:py-3.5 bg-amber-500/10 rounded-2xl backdrop-blur-sm border border-amber-500/40 border-t-2 border-amber-400/90">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0 min-w-0">
-              <div className="text-amber-300 font-medium text-sm sm:text-base w-[5.5rem] sm:w-28 shrink-0">
+              <div className="text-amber-300 font-medium text-sm sm:text-base whitespace-nowrap shrink-0">
                 {t.today}
               </div>
               <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -317,15 +319,17 @@ export const PastTenDays = ({ lat, lon, unit, lang, activeTab, t }: PastTenDaysP
                 </span>
               </div>
             </div>
-            <div className="flex items-center gap-3 sm:gap-5 shrink-0">
-              {todayEntry.precipitation > 0 && (
+            <div className="flex items-center gap-3 sm:contents">
+              {todayEntry.precipitation > 0 ? (
                 <div className="text-blue-200 text-xs sm:text-sm flex items-center gap-1">
                   <span className="text-current" aria-hidden="true">•</span>
                   <span>{todayEntry.precipitation.toFixed(1)} {t.precip}</span>
                 </div>
+              ) : (
+                <span className="hidden sm:block" aria-hidden="true" />
               )}
               {todayBar && (
-                <div className="flex items-center gap-1.5 sm:gap-2 w-28 sm:w-44 lg:w-52">
+                <div className="flex items-center gap-1.5 sm:gap-2 w-28 sm:w-full">
                   <span className="text-amber-200/90 text-[10px] sm:text-sm text-right w-9 shrink-0">
                     {Math.round(todayEntry.minTemp)}°{symbol}
                   </span>

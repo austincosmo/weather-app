@@ -88,10 +88,10 @@ export const DailyForecast = ({ data, t, tDays, lang, temperatureUnit }: DailyFo
           return (
             <div
               key={index}
-              className="flex items-center justify-between gap-3 px-3 py-3 sm:px-4 sm:py-3.5 bg-white/5 rounded-2xl backdrop-blur-sm border border-white/10"
+              className="flex items-center justify-between gap-3 px-3 py-3 sm:grid sm:grid-cols-[7.5rem_minmax(0,1fr)_auto_minmax(11rem,18rem)_auto] sm:gap-5 sm:px-4 sm:py-3.5 bg-white/5 rounded-2xl backdrop-blur-sm border border-white/10"
             >
-              <div className="flex items-center gap-3 sm:gap-4 min-w-0">
-                <div className="text-white font-medium text-sm sm:text-base w-[4.5rem] sm:w-24 shrink-0">
+              <div className="flex items-center gap-3 sm:contents">
+                <div className="text-white font-medium text-sm sm:text-base whitespace-nowrap shrink-0">
                   {formatDate(day.date)}
                 </div>
 
@@ -103,14 +103,14 @@ export const DailyForecast = ({ data, t, tDays, lang, temperatureUnit }: DailyFo
                 </div>
               </div>
 
-              <div className="flex items-center gap-4 sm:gap-6 shrink-0">
+              <div className="flex items-center gap-4 sm:contents">
                 <div className="text-blue-200 text-xs sm:text-sm flex items-center gap-1">
                   <span className="text-current" aria-hidden="true">•</span>
                   <span>{day.precipitation.toFixed(1)} mm</span>
                 </div>
 
                 {/* Apple-style temperature range bar */}
-                <div className="hidden sm:flex items-center gap-2 w-36 md:w-48">
+                <div className="hidden sm:flex items-center gap-2 w-full">
                   <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
                     <div
                       className="h-full bg-gradient-to-r from-white via-white to-white drop-shadow-sm"
