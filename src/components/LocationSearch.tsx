@@ -71,7 +71,7 @@ export const LocationSearch = ({ onLocationSelect, onCurrentLocation, t, lang }:
             className="w-full px-4 py-3.5 bg-white/10 border border-white/20 rounded-full text-white placeholder-white/60 focus:outline-none focus:ring-2 focus:ring-white/50 focus:border-transparent backdrop-blur-md"
           />
           {suggestions.length > 0 && (
-            <ul className="absolute z-10 w-full mt-1 overflow-hidden rounded-2xl border border-white/20 bg-slate-900/95 text-left shadow-xl backdrop-blur-md">
+            <ul className="absolute z-50 w-full mt-1 overflow-hidden rounded-2xl border border-white/20 bg-slate-900/95 text-left shadow-xl backdrop-blur-md">
               {suggestions.map((location) => (
                 <li key={`${location.lat}-${location.lon}`}>
                   <button

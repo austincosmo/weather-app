@@ -273,7 +273,7 @@ const formatPrecip = (mm: number): string => (mm < 10 ? mm.toFixed(1) : Math.rou
         <div className="max-w-[1100px] mx-auto">
 
           {/* Top bar */}
-          <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-8">
+          <header className="relative z-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-8">
             <div className="flex w-full sm:w-auto flex-col sm:flex-row gap-3 items-start sm:items-end">
               <LocationSearch
                 onLocationSelect={handleLocationSelect}
