@@ -60,7 +60,7 @@ function cityPhotosPlugin(): Plugin {
 export default defineConfig({
   plugins: [react(), serviceWorkerBuildPlugin(), cityPhotosPlugin()],
   server: {
-    host: true, // Listen on all addresses including LAN and public
+    host: 'localhost', // opt in to LAN/public hosting explicitly when needed
     port: 5173,
     allowedHosts: [
       'demo.digitalenergy.work',

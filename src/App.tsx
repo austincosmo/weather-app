@@ -14,6 +14,7 @@ import { HistoryTab } from './components/Tabs/HistoryTab';
 import type { TabId } from './components/Tabs/TabBar';
 import { translations } from './i18n/translations';
 import type { Language, Translations } from './i18n/translations';
+import { bgCondition, weatherOverlay } from './domain/weatherCodes';
 
 const DEFAULT_LOCATION: LocationData = { latitude: 37.3382, longitude: -121.8863 };
 const STORAGE_KEYS = { location: 'weather-location', language: 'weather-language', unit: 'weather-temperature-unit' };
@@ -37,12 +38,19 @@ const getStoredLocation = (): SelectedLocation => {
 
 const parseUrlParams = (): { lat?: number; lon?: number; city?: string; lang?: Language; unit?: TemperatureUnit } => {
   const params = new URLSearchParams(window.location.search);
+  const latRaw = params.get('lat');
+  const lonRaw = params.get('lon');
+  const lat = latRaw !== null && latRaw.trim() !== '' ? Number(latRaw) : NaN;
+  const lon = lonRaw !== null && lonRaw.trim() !== '' ? Number(lonRaw) : NaN;
+  const cityRaw = params.get('city')?.trim().slice(0, 200);
+  const langRaw = params.get('lang');
+  const unitRaw = params.get('unit');
   return {
-    lat: params.get('lat') ? parseFloat(params.get('lat')!) : undefined,
-    lon: params.get('lon') ? parseFloat(params.get('lon')!) : undefined,
-    city: params.get('city') || undefined,
-    lang: (params.get('lang') as Language) || undefined,
-    unit: (params.get('unit') as TemperatureUnit) || undefined,
+    lat: Number.isFinite(lat) && lat >= -90 && lat <= 90 ? lat : undefined,
+    lon: Number.isFinite(lon) && lon >= -180 && lon <= 180 ? lon : undefined,
+    city: cityRaw ? cityRaw : undefined,
+    lang: langRaw === 'en' || langRaw === 'zh' ? langRaw : undefined,
+    unit: unitRaw === 'celsius' || unitRaw === 'fahrenheit' ? unitRaw : undefined,
   };
 };
 
@@ -57,23 +65,6 @@ const updateUrl = (location: SelectedLocation, lang: Language, unit: Temperature
   window.history.replaceState({}, '', newUrl);
 };
 
-// Map WMO code + day/night to a background condition key
-const bgCondition = (code: number, isDay: number): string => {
-  const daytime = isDay === 1;
-  if (code === 0) return daytime ? 'bg-clear-day' : 'bg-clear-night';
-  if (code <= 3) return 'bg-cloudy';
-  if (code <= 48) return 'bg-fog';
-  if (code <= 57 || code <= 67 || code <= 82) return 'bg-rain';
-  if (code <= 86) return 'bg-snow';
-  return 'bg-thunderstorm';
-};
-
-// Map WMO code to rain/snow overlay
-const weatherOverlay = (code: number): 'rain' | 'snow' | 'none' => {
-  if (code <= 57 || code <= 67 || code <= 82) return 'rain';
-  if (code <= 86) return 'snow';
-  return 'none';
-};
 
 function App() {
   const urlParams = useMemo(() => parseUrlParams(), []);

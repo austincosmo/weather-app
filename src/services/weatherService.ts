@@ -210,6 +210,7 @@ export const getArchiveData = async (
       'wind_speed_10m_max',
     ].join(','),
     timezone: 'auto',
+    models: 'era5',
   });
 
   const response = await fetch(`${ARCHIVE_API_BASE}?${params}`);

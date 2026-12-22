@@ -114,7 +114,7 @@ export const DailyForecast = ({ data, t, tDays, lang, temperatureUnit }: DailyFo
                   <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
                     <div
                       className="h-full bg-gradient-to-r from-white via-white to-white drop-shadow-sm"
-                      style={{ width: `${Math.max(width, 4)}%`, transform: `translateX(${start}%)` }}
+                      style={{ width: `${Math.max(width, 4)}%`, marginLeft: `${start}%` }}
                     />
                   </div>
                   <div className="text-white font-semibold text-sm text-right w-10">

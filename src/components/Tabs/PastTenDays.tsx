@@ -294,7 +294,7 @@ export const PastTenDays = ({ lat, lon, unit, lang, activeTab, t }: PastTenDaysP
                   <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden shrink-0 min-w-[20px]">
                     <div
                       className="h-full bg-gradient-to-r from-white via-white to-white drop-shadow-sm"
-                      style={{ width: `${Math.max(width, 4)}%`, transform: `translateX(${start}%)` }}
+                      style={{ width: `${Math.max(width, 4)}%`, marginLeft: `${start}%` }}
                     />
                   </div>
                   <span className="text-white font-semibold text-[10px] sm:text-sm text-left w-9 shrink-0">
@@ -336,7 +336,7 @@ export const PastTenDays = ({ lat, lon, unit, lang, activeTab, t }: PastTenDaysP
                   <div className="flex-1 h-1.5 rounded-full bg-amber-500/30 overflow-hidden shrink-0 min-w-[20px]">
                     <div
                       className="h-full bg-gradient-to-r from-white via-white to-white drop-shadow-sm"
-                      style={{ width: `${Math.max(todayBar.width, 4)}%`, transform: `translateX(${todayBar.start}%)` }}
+                      style={{ width: `${Math.max(todayBar.width, 4)}%`, marginLeft: `${todayBar.start}%` }}
                     />
                   </div>
                   <span className="text-amber-300 font-semibold text-[10px] sm:text-sm text-left w-9 shrink-0">

@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { classifyWeatherCode } from '../domain/weatherCodes';
 
 interface WeatherIconProps {
   code: number;
@@ -7,15 +8,6 @@ interface WeatherIconProps {
   className?: string;
 }
 
-// Map WMO code to a weather condition key
-const getCondition = (code: number): 'clear' | 'cloudy' | 'fog' | 'rain' | 'snow' | 'thunderstorm' => {
-  if (code === 0) return 'clear';
-  if (code <= 3) return 'cloudy';
-  if (code <= 48) return 'fog';
-  if (code <= 57 || code <= 67 || code <= 82) return 'rain';
-  if (code <= 86) return 'snow';
-  return 'thunderstorm';
-};
 
 const isNight = (isDay: number) => isDay === 0;
 
@@ -24,7 +16,7 @@ const reducedMotion = typeof window !== 'undefined' && window.matchMedia('(prefe
 export const WeatherIcon = ({ code, isDay, size = 48, className }: WeatherIconProps) => {
   const night = isNight(isDay);
   const moonMaskId = useId().replace(/[^a-zA-Z0-9]/g, '');
-  const condition = getCondition(code);
+  const condition = classifyWeatherCode(code);
 
   // Respect prefers-reduced-motion: disable animations
   const animate = !reducedMotion;

@@ -54,11 +54,11 @@ export const HistoryChart = ({ points, unit, lang, mode, showRh }: HistoryChartP
 
   const getX = (index: number) =>
     paddingLeft + index * ((chartWidth - paddingLeft - paddingRight) / Math.max(n - 1, 1));
-  const getY = (celsius: number) => plotBottom - ((convertTemp(celsius, unit) - tMin) / (tMax - tMin)) * plotHeight;
+  const getY = (celsius: number) => plotBottom - ((celsius - tMin) / (tMax - tMin)) * plotHeight;
   const getRhY = (rh: number) => plotBottom - (rh / 100) * plotHeight;
   const symbol = unit === 'fahrenheit' ? 'F' : 'C';
 
-  const tempAxisValues = [Math.round(tempMin), Math.round((tempMin + tempMax) / 2), Math.round(tempMax)] as const;
+  const tempAxisValues = [tempMin, (tempMin + tempMax) / 2, tempMax].map((v) => Math.round(convertTemp(v, unit))) as unknown as readonly number[];
 
   const maxPts = points.map((p, i) => ({ x: getX(i), y: getY(p.tempMax) }));
   const minPts = points.map((p, i) => ({ x: getX(i), y: getY(p.tempMin) }));

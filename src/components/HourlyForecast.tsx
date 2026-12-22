@@ -11,16 +11,24 @@ interface HourlyForecastProps {
 }
 
 export const HourlyForecast = ({ data, t, temperatureUnit, lang }: HourlyForecastProps) => {
-  const { hourly } = data;
+  const { hourly, current } = data;
 
-  // Show next 24 hours
-  const next24Hours = hourly.time.slice(0, 24).map((time, index) => ({
-    time,
-    temperature: hourly.temperature_2m[index],
-    precipitation: hourly.precipitation_probability[index],
-    weatherCode: hourly.weather_code[index],
-    isDay: hourly.is_day[index],
-  }));
+  // Show the next 24 hours starting at the location's current hour.
+  // current.time and hourly.time are location-local ISO strings, so a
+  // string comparison on the hour prefix works across time zones.
+  const currentHour = current.time.slice(0, 13);
+  const found = hourly.time.findIndex((time) => time.slice(0, 13) >= currentHour);
+  const startIndex = found >= 0 ? found : 0;
+  const next24Hours = hourly.time.slice(startIndex, startIndex + 24).map((time, offset) => {
+    const index = startIndex + offset;
+    return {
+      time,
+      temperature: hourly.temperature_2m[index],
+      precipitation: hourly.precipitation_probability[index],
+      weatherCode: hourly.weather_code[index],
+      isDay: hourly.is_day[index],
+    };
+  });
 
   const formatHour = (timeString: string) => {
     return new Date(timeString).toLocaleTimeString(lang === 'zh' ? 'zh-CN' : 'en-US', {
