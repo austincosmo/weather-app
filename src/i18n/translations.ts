@@ -13,6 +13,10 @@ export interface Translations {
   };
   currentWeather: {
     feelsLike: string;
+    actual: string;
+    dewPoint: string;
+    gusts: string;
+    todayTotal: string;
     humidity: string;
     windSpeed: string;
     windDirection: string;
@@ -159,6 +163,10 @@ export const translations: Record<Language, Translations> = {
     },
     currentWeather: {
       feelsLike: 'Feels Like',
+      actual: 'Actual',
+      dewPoint: 'Dew point',
+      gusts: 'Gusts',
+      todayTotal: 'Today total',
       humidity: 'Humidity',
       windSpeed: 'Wind Speed',
       windDirection: 'Wind Direction',
@@ -303,6 +311,10 @@ export const translations: Record<Language, Translations> = {
     },
     currentWeather: {
       feelsLike: '体感温度',
+      actual: '实际温度',
+      dewPoint: '露点',
+      gusts: '阵风',
+      todayTotal: '今日总计',
       humidity: '湿度',
       windSpeed: '风速',
       windDirection: '风向',

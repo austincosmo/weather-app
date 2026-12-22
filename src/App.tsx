@@ -379,28 +379,38 @@ const formatPrecip = (mm: number): string => (mm < 10 ? mm.toFixed(1) : Math.rou
             <div className="mb-10 animate-fade-in stagger-3">
             {/* Current-conditions detail panel — always visible above the tab bar, on all tabs */}
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8 animate-fade-in stagger-3">
-                  <BentoTile label={t.currentWeather.feelsLike} value={Math.round(current.apparent_temperature)} unit={`°${temperatureSymbol}`} sub={t.currentWeather.feelsLike} />
-                  <BentoTile label={t.currentWeather.humidity} value={current.relative_humidity_2m} unit="%" sub={t.currentWeather.humidity} />
-                  <BentoTile label={t.currentWeather.windSpeed} value={Math.round(current.wind_speed_10m)} unit={windUnit} sub={t.currentWeather.windSpeed} />
-                  <BentoTile label={t.currentWeather.precipitation} value={formatPrecip(current.precipitation)} unit=" mm" sub={t.currentWeather.precipitation} />
+                  <BentoTile label={t.currentWeather.feelsLike} value={Math.round(current.apparent_temperature)} unit={`°${temperatureSymbol}`} sub={`${t.currentWeather.actual} ${Math.round(current.temperature_2m)}°${temperatureSymbol}`} />
+                  <BentoTile label={t.currentWeather.humidity} value={current.relative_humidity_2m} unit="%" sub={current.dew_point_2m !== undefined ? `${t.currentWeather.dewPoint} ${Math.round(current.dew_point_2m)}°${temperatureSymbol}` : ''} />
+                  <BentoTile label={t.currentWeather.windSpeed} value={Math.round(current.wind_speed_10m)} unit={windUnit} sub={current.wind_gusts_10m !== undefined ? `${t.currentWeather.gusts} ${Math.round(current.wind_gusts_10m)} ${windUnit}` : ''} />
+                  <BentoTile label={t.currentWeather.precipitation} value={formatPrecip(current.precipitation)} unit=" mm" sub={`${t.currentWeather.todayTotal} ${(weatherData.daily.precipitation_sum[0] ?? 0).toFixed(1)} mm`} />
                   {/* Wind Direction is its own tile: compass label as value, arrow rotated to the direction.
                        When AQI data is unavailable it spans 2 columns so the grid never has an orphan half-row. */}
                   <BentoTile
                     label={t.currentWeather.windDirection}
                     value={getWindDirection(current.wind_direction_10m)}
                     unit=""
-                    sub={t.currentWeather.windDirection}
+                    sub={`${Math.round(current.wind_direction_10m)}°`}
                     arrowDeg={current.wind_direction_10m}
                     wide={!hasAQI}
                   />
-                  <BentoTile label={t.uv} value={Math.round(weatherData.daily.uv_index_max[0] ?? 0)} unit="" sub={t.uv} />
+                  <BentoTile
+                    label={t.uv}
+                    value={Math.round(weatherData.daily.uv_index_max[0] ?? 0)}
+                    unit=""
+                    sub={(() => {
+                      const uv = weatherData.daily.uv_index_max[0] ?? 0;
+                      const cat = uv < 3 ? ['Low', '低'] : uv < 6 ? ['Moderate', '中等'] : uv < 8 ? ['High', '高'] : uv < 11 ? ['Very High', '很高'] : ['Extreme', '极高'];
+                      return lang === 'zh' ? cat[1] : cat[0];
+                    })()}
+                  />
                   {hasAQI ? (
                     <BentoTile
                       label={t.currentWeather.airQuality}
                       value={current.us_aqi!}
-                      unit=""
+                      unit={' ' + t.currentWeather.aqi}
                       sub={`${getAQICategory(current.us_aqi!, lang).label} · ${t.currentWeather.pm25}: ${current.pm2_5!.toFixed(1)} µg/m³`}
                       subClassName={getAQICategory(current.us_aqi!, lang).color}
+                      valueClassName={getAQICategory(current.us_aqi!, lang).color}
                     />
                   ) : null}
                   <BentoTile
@@ -408,6 +418,8 @@ const formatPrecip = (mm: number): string => (mm < 10 ? mm.toFixed(1) : Math.rou
                     value={new Date(weatherData.daily.sunrise[0]).toLocaleTimeString(lang === 'zh' ? 'zh-CN' : 'en-US', { hour: 'numeric', minute: '2-digit' })}
                     unit=""
                     sub={`${t.sunset} ${new Date(weatherData.daily.sunset[0]).toLocaleTimeString(lang === 'zh' ? 'zh-CN' : 'en-US', { hour: 'numeric', minute: '2-digit' })}`}
+                    valueClassName="text-white"
+                    subLarge
                   />
                 </div>
 
@@ -475,9 +487,11 @@ interface BentoTileProps {
   wide?: boolean;
   arrowDeg?: number;
   subClassName?: string;
+  valueClassName?: string;
+  subLarge?: boolean;
 }
 
-const BentoTile = ({ label, value, unit, sub, wide, arrowDeg, subClassName }: BentoTileProps) => {
+const BentoTile = ({ label, value, unit, sub, wide, arrowDeg, subClassName, valueClassName, subLarge }: BentoTileProps) => {
   const base = 'glass-card p-5 sm:p-6 animate-fade-in';
   const wideCls = wide ? 'sm:col-span-2 lg:col-span-2' : '';
   return (
@@ -486,7 +500,7 @@ const BentoTile = ({ label, value, unit, sub, wide, arrowDeg, subClassName }: Be
         {label}
       </div>
       <div className="flex items-baseline gap-2">
-        <div className="text-2xl sm:text-3xl font-light text-white leading-none">
+        <div className={`text-2xl sm:text-3xl font-light leading-none ${valueClassName ?? 'text-white'}`}>
           {value}{unit}
         </div>
         {arrowDeg !== undefined && (
@@ -495,7 +509,7 @@ const BentoTile = ({ label, value, unit, sub, wide, arrowDeg, subClassName }: Be
           </div>
         )}
       </div>
-      <div className={`text-white/40 text-xs mt-1.5 leading-snug ${subClassName ?? ''}`}>
+      <div className={subLarge ? 'text-white/90 text-2xl sm:text-3xl font-light mt-2 leading-none' : `text-white/40 text-xs mt-1.5 leading-snug ${subClassName ?? ''}`}>
         {sub}
       </div>
     </div>
