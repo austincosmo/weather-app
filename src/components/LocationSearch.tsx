@@ -47,7 +47,8 @@ export const LocationSearch = ({ onLocationSelect, onCurrentLocation, t, lang }:
           `${GEOCODING_BASE}?${new URLSearchParams({
             name: trimmedQuery,
             count: '8',
-            language: lang,
+            // CJK queries only match with zh; UI language otherwise
+            language: /[一-鿿]/.test(trimmedQuery) ? 'zh' : lang,
             format: 'json',
           })}`,
           { signal: controller.signal }
