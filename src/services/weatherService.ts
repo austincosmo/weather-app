@@ -44,6 +44,13 @@ export interface LocationData {
 
 export type TemperatureUnit = 'celsius' | 'fahrenheit';
 
+// The app always fetches metric (Celsius / km/h) from the API and converts at
+// render time. This keeps the displayed data bound to the unit it was fetched
+// with, so a failed unit switch never relabels old values (21C shown as 21F).
+// Unit toggles need no refetch for temperature/wind display.
+const METRIC_TEMP_UNIT = 'celsius';
+const METRIC_WIND_UNIT = 'kmh';
+
 const WEATHER_API_BASE = 'https://api.open-meteo.com/v1/forecast';
 const AIR_QUALITY_API_BASE = 'https://air-quality-api.open-meteo.com/v1/air-quality';
 const ARCHIVE_API_BASE = 'https://archive-api.open-meteo.com/v1/archive';
@@ -93,12 +100,32 @@ export interface ArchiveResponse {
   };
 }
 
+// Convert a Celsius temperature to the requested unit. Returns null (not 32F)
+// when the input is null, so imperial exports never fabricate a freezing value
+// from missing data (B2-02).
+export const convertTemp = (c: number | null, unit: TemperatureUnit): number | null => {
+  if (c === null || c === undefined) return null;
+  return unit === 'fahrenheit' ? c * 9 / 5 + 32 : c;
+};
+
+// Convert a km/h wind speed to the requested unit. Returns null when the input
+// is null.
+export const convertWind = (kmh: number | null, unit: TemperatureUnit): number | null => {
+  if (kmh === null || kmh === undefined) return null;
+  return unit === 'fahrenheit' ? kmh * 0.621371 : kmh;
+};
+
 export const getWeatherData = async (
   latitude: number,
   longitude: number,
-  temperatureUnit: TemperatureUnit = 'celsius',
+  // temperatureUnit is accepted for API compatibility but the app always fetches
+  // metric (Celsius / km/h) and converts at render time (B2-04).
+  _temperatureUnit: TemperatureUnit = 'celsius',
   signal?: AbortSignal
 ): Promise<WeatherData> => {
+  // Always fetch metric; the unit parameter is accepted for API compatibility
+  // but conversion happens at render time (B2-04).
+  void _temperatureUnit;
   const params = new URLSearchParams({
     latitude: latitude.toString(),
     longitude: longitude.toString(),
@@ -131,8 +158,8 @@ export const getWeatherData = async (
     ].join(','),
     timezone: 'auto',
     forecast_days: '7',
-    temperature_unit: temperatureUnit,
-    wind_speed_unit: temperatureUnit === 'fahrenheit' ? 'mph' : 'kmh',
+    temperature_unit: METRIC_TEMP_UNIT,
+    wind_speed_unit: METRIC_WIND_UNIT,
   });
 
   const aqiParams = new URLSearchParams({
@@ -172,8 +199,11 @@ export const getWeatherData = async (
 export const getPastDaysData = async (
   latitude: number,
   longitude: number,
-  temperatureUnit: TemperatureUnit = 'celsius'
+  // Always fetch metric from the API; conversion happens at render time.
+  _temperatureUnit: TemperatureUnit = 'celsius'
 ): Promise<PastDaysResponse> => {
+  // Always fetch metric; conversion happens at render time.
+  void _temperatureUnit;
   const params = new URLSearchParams({
     latitude: latitude.toString(),
     longitude: longitude.toString(),
@@ -181,8 +211,8 @@ export const getPastDaysData = async (
     timezone: 'auto',
     past_days: '10',
     forecast_days: '1',
-    temperature_unit: temperatureUnit,
-    wind_speed_unit: temperatureUnit === 'fahrenheit' ? 'mph' : 'kmh',
+    temperature_unit: METRIC_TEMP_UNIT,
+    wind_speed_unit: METRIC_WIND_UNIT,
   });
 
   const response = await fetch(`${WEATHER_API_BASE}?${params}`);

@@ -1,6 +1,6 @@
 import type { WeatherData } from '../services/weatherService';
 import { WeatherIcon } from './WeatherIcon';
-import { getWeatherDescription } from '../services/weatherService';
+import { getWeatherDescription, convertTemp } from '../services/weatherService';
 import { parseCalendarDate, sameCalendarDate } from '../utils/calendar';
 import type { Translations, Language } from '../i18n/translations';
 
@@ -25,6 +25,9 @@ export const DailyForecast = ({ data, t, tDays, lang, temperatureUnit }: DailyFo
   const weekMin = Math.min(...allTemps);
   const weekMax = Math.max(...allTemps);
   const weekSpan = weekMax - weekMin || 1;
+
+  // Convert stored Celsius temperatures for display in the selected unit.
+  const displayTemp = (c: number) => Math.round(convertTemp(c, temperatureUnit) as number);
 
   const forecast = daily.time.map((time, index) => ({
     date: time,
@@ -123,19 +126,19 @@ export const DailyForecast = ({ data, t, tDays, lang, temperatureUnit }: DailyFo
                     />
                   </div>
                   <div className="text-white font-semibold text-sm text-right w-10">
-                    {Math.round(day.maxTemp)}°{unitSymbol}
+                    {displayTemp(day.maxTemp)}°{unitSymbol}
                   </div>
                   <div className="text-white/50 text-sm text-left w-10">
-                    {Math.round(day.minTemp)}°{unitSymbol}
+                    {displayTemp(day.minTemp)}°{unitSymbol}
                   </div>
                 </div>
 
                 <div className="flex sm:hidden flex-col items-end gap-0.5">
                   <div className="text-white font-semibold text-sm sm:text-base">
-                    {Math.round(day.maxTemp)}°{unitSymbol}
+                    {displayTemp(day.maxTemp)}°{unitSymbol}
                   </div>
                   <div className="text-white/50 text-sm">
-                    {Math.round(day.minTemp)}°{unitSymbol}
+                    {displayTemp(day.minTemp)}°{unitSymbol}
                   </div>
                 </div>
 

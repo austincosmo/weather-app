@@ -6,7 +6,7 @@ import { HistoryChart } from './HistoryChart';
 import type { TabId } from './TabBar';
 import type { Language } from '../../i18n/translations';
 
-interface HistoryTabProps {
+export interface HistoryTabProps {
   lat: number;
   lon: number;
   unit: 'celsius' | 'fahrenheit';
@@ -81,8 +81,8 @@ const PRESETS: { id: PresetId; labelKey: keyof HistoryTabProps['t']['presets'] }
   { id: 'custom', labelKey: 'custom' },
 ];
 
-const convertTemp = (c: number, unit: 'celsius' | 'fahrenheit') =>
-  unit === 'fahrenheit' ? c * 9 / 5 + 32 : c;
+const convertTemp = (c: number | null, unit: 'celsius' | 'fahrenheit'): number | null =>
+  c === null || c === undefined ? null : unit === 'fahrenheit' ? c * 9 / 5 + 32 : c;
 
 const unitSymbol = (unit: 'celsius' | 'fahrenheit') => (unit === 'fahrenheit' ? 'F' : 'C');
 
@@ -180,6 +180,11 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [data, setData] = useState<ArchiveDay[] | null>(null);
+  // The range + city the current `data` was fetched for. Exports are only
+  // allowed when the current selection matches the committed result (B2-01).
+  const [committedRange, setCommittedRange] = useState<{ start: string; end: string } | null>(null);
+  const [committedCity, setCommittedCity] = useState<string>('');
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -208,11 +213,18 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
     setErrorDismissed(false);
     setError(null);
     setValidationError(null);
+    // A new range/city selection invalidates the committed result until the
+    // new fetch succeeds (B2-01). Disable exports until then.
+    setCommittedRange(null);
+    setCommittedCity('');
+    setLoadFailed(false);
 
     const cacheKey = `${lat},${lon},${range.start},${range.end}`;
     const cached = cachedArchive(cacheKey);
     if (cached) {
       setData(cached);
+      setCommittedRange(range);
+      setCommittedCity(city);
       return;
     }
 
@@ -226,10 +238,16 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
         if (cancelled) return;
         const parsed = parseArchiveDays(json);
         archiveCache.set(cacheKey, { data: parsed, ts: Date.now() });
-        if (requestId === 1 && !cancelled) setData(parsed);
+        if (requestId === 1 && !cancelled) {
+          setData(parsed);
+          setCommittedRange(range);
+          setCommittedCity(city);
+          setLoadFailed(false);
+        }
       } catch {
         if (cancelled) return;
         setError(t.errorFetch);
+        setLoadFailed(true);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -237,7 +255,7 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
     return () => {
       cancelled = true;
     };
-  }, [activeTab, lat, lon, range, today, t.errorFetch]);
+  }, [activeTab, lat, lon, range, today, t.errorFetch, city]);
 
   // Prefill custom range inputs with the default custom range when switching to custom.
   useEffect(() => {
@@ -310,15 +328,22 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
   const isMonthly = preset === 'last12months';
 
   // Summary statistics (metric raw values, converted for display).
-  // Nulls are excluded from averages, extremes, HDD/CDD.
+  // Nulls are excluded from averages, extremes, HDD/CDD. When a stat has no
+  // valid data at all (entirely unavailable range), it is null so the UI can
+  // render "—" instead of 0 (B2-03).
   const summary = useMemo(() => {
     if (!data || data.length === 0) return null;
-    const avgHigh = mean(data.filter((d) => d.tempMax !== null).map((d) => d.tempMax!));
-    const avgLow = mean(data.filter((d) => d.tempMin !== null).map((d) => d.tempMin!));
-    const avgHumidity = mean(data.filter((d) => d.rhMean !== null).map((d) => d.rhMean!));
-    const avgMean = mean(data.filter((d) => d.tempMean !== null).map((d) => d.tempMean!));
-
+    const withMax = data.filter((d) => d.tempMax !== null);
+    const withMin = data.filter((d) => d.tempMin !== null);
+    const withMean = data.filter((d) => d.tempMean !== null);
+    const withRh = data.filter((d) => d.rhMean !== null);
     const withWind = data.filter((d) => d.windMax !== null);
+
+    const avgHigh = withMax.length ? mean(withMax.map((d) => d.tempMax!)) : null;
+    const avgLow = withMin.length ? mean(withMin.map((d) => d.tempMin!)) : null;
+    const avgHumidity = withRh.length ? mean(withRh.map((d) => d.rhMean!)) : null;
+    const avgMean = withMean.length ? mean(withMean.map((d) => d.tempMean!)) : null;
+
     const windiest = withWind.length
       ? withWind.reduce((a, b) => (b.windMax! > a.windMax! ? b : a))
       : null;
@@ -327,16 +352,14 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
     const rainTotal = rainValues.reduce((a, b) => a + b, 0);
     const rainyDays = rainValues.filter((v) => v > 0).length;
 
-    const withMax = data.filter((d) => d.tempMax !== null);
     const hottest = withMax.length
       ? withMax.reduce((a, b) => (b.tempMax! > a.tempMax! ? b : a))
       : null;
-    const withMin = data.filter((d) => d.tempMin !== null);
     const coldest = withMin.length
       ? withMin.reduce((a, b) => (b.tempMin! < a.tempMin! ? b : a))
       : null;
 
-    const meanValues = data.filter((d) => d.tempMean !== null).map((d) => d.tempMean!);
+    const meanValues = withMean.map((d) => d.tempMean!);
     const hdd = meanValues.reduce((a, d) => a + Math.max(0, 18 - d), 0);
     const cdd = meanValues.reduce((a, d) => a + Math.max(0, d - 18), 0);
 
@@ -351,7 +374,7 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
   }, [data]);
 
   const formatTemp = (celsius: number | null) =>
-    celsius === null ? '--' : `${Math.round(convertTemp(celsius, unit))}°${symbol}`;
+    celsius === null ? '--' : `${Math.round(convertTemp(celsius, unit) as number)}°${symbol}`;
   const formatNumber = (value: number) => new Intl.NumberFormat(lang).format(Math.round(value));
 
   const downloadFile = (content: string, type: string, filename: string) => {
@@ -366,22 +389,33 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
     URL.revokeObjectURL(url);
   };
 
+  // Exports are only allowed when the committed result matches the current
+  // city/range selection and the last load did not fail (B2-01).
+  const canExport = useMemo(() => {
+    if (!data?.length) return false;
+    if (!committedRange || !range) return false;
+    if (committedRange.start !== range.start || committedRange.end !== range.end) return false;
+    if (committedCity !== city) return false;
+    if (loadFailed || error) return false;
+    return true;
+  }, [data, committedRange, committedCity, range, city, loadFailed, error]);
+
   const slug = (value: string) =>
     String(value).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'weather';
   const fileBase = `weather-${slug(city)}-${range?.start ?? ''}-${range?.end ?? ''}`;
 
   const handleDownloadCsv = useCallback(() => {
-    const cell = (value: number | null) => (value === null ? '' : value.toString());
-    if (!data?.length) return;
+    if (!canExport || !data) return;
+    const cell = (value: number | null): string => (value === null ? '' : value.toString());
     const imp = exportUnit === 'imperial';
     const headers = imp
       ? ['date', 'temp_max_f', 'temp_mean_f', 'temp_min_f', 'rh_max_pct', 'rh_mean_pct', 'rh_min_pct', 'precip_in', 'wind_max_mph']
       : ['date', 'temp_max_c', 'temp_mean_c', 'temp_min_c', 'rh_max_pct', 'rh_mean_pct', 'rh_min_pct', 'precip_mm', 'wind_max_kmh'];
     const rows = data.map((d) => [
       d.date,
-      cell(imp ? convertTemp(d.tempMax!, 'fahrenheit') : d.tempMax),
-      cell(imp ? convertTemp(d.tempMean!, 'fahrenheit') : d.tempMean),
-      cell(imp ? convertTemp(d.tempMin!, 'fahrenheit') : d.tempMin),
+      cell(imp ? (convertTemp(d.tempMax, 'fahrenheit') ?? null) : (d.tempMax ?? null)),
+      cell(imp ? (convertTemp(d.tempMean, 'fahrenheit') ?? null) : (d.tempMean ?? null)),
+      cell(imp ? (convertTemp(d.tempMin, 'fahrenheit') ?? null) : (d.tempMin ?? null)),
       cell(d.rhMax),
       cell(d.rhMean),
       cell(d.rhMin),
@@ -389,10 +423,10 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
       imp ? cell(d.windMax !== null ? d.windMax * 0.621371 : null) : cell(d.windMax),
     ].join(','));
     downloadFile([headers.join(','), ...rows].join('\n'), 'text/csv', `${fileBase}.csv`);
-  }, [data, fileBase, exportUnit]);
+  }, [data, fileBase, exportUnit, canExport]);
 
   const handleDownloadJson = useCallback(() => {
-    if (!data?.length) return;
+    if (!canExport || !data) return;
     const imp = exportUnit === 'imperial';
     const payload = {
       city,
@@ -403,16 +437,16 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
       daily: imp
         ? data.map((d) => ({
             ...d,
-            tempMax: d.tempMax !== null ? Number(convertTemp(d.tempMax, 'fahrenheit').toFixed(1)) : null,
-            tempMean: d.tempMean !== null ? Number(convertTemp(d.tempMean, 'fahrenheit').toFixed(1)) : null,
-            tempMin: d.tempMin !== null ? Number(convertTemp(d.tempMin, 'fahrenheit').toFixed(1)) : null,
+            tempMax: d.tempMax !== null ? Number(convertTemp(d.tempMax, 'fahrenheit')!.toFixed(1)) : null,
+            tempMean: d.tempMean !== null ? Number(convertTemp(d.tempMean, 'fahrenheit')!.toFixed(1)) : null,
+            tempMin: d.tempMin !== null ? Number(convertTemp(d.tempMin, 'fahrenheit')!.toFixed(1)) : null,
             precip: d.precip !== null ? Number((d.precip / 25.4).toFixed(2)) : null,
             windMax: d.windMax !== null ? Number((d.windMax * 0.621371).toFixed(1)) : null,
           }))
         : data,
     };
     downloadFile(JSON.stringify(payload, null, 2), 'application/json', `${fileBase}.json`);
-  }, [data, city, range, fileBase, exportUnit]);
+  }, [data, city, range, fileBase, exportUnit, canExport]);
 
   const handleCopySummary = async () => {
     const s = summary;
@@ -424,7 +458,7 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
     lines.push(`${t.output.range}: ${formatCalendarDate(range.start, lang)} – ${formatCalendarDate(range.end, lang)} (${n} days)`);
     lines.push(`${t.summary.avgHigh}: ${formatTemp(s.avgHigh)}`);
     lines.push(`${t.summary.avgLow}: ${formatTemp(s.avgLow)}`);
-    lines.push(`${t.summary.avgHumidity}: ${s.avgHumidity === 0 && !data?.some((d) => d.rhMean !== null) ? '--' : Math.round(s.avgHumidity)}%`);
+    lines.push(`${t.summary.avgHumidity}: ${s.avgHumidity === null ? '--' : Math.round(s.avgHumidity)}%`);
     lines.push(`${t.summary.rainTotal}: ${s.rainTotal.toFixed(1)} mm (${s.rainyDays} ${t.summary.rainyDays})`);
     lines.push(
       `${t.summary.hottest}: ${formatTemp(s.hottest?.tempMax ?? null)} ${t.output.on} ${
@@ -601,7 +635,7 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
           {renderTile(t.summary.avgLow, formatTemp(summary.avgLow), '')}
           {renderTile(
             t.summary.avgHumidity,
-            summary.avgHumidity === 0 && !data.some((d) => d.rhMean !== null) ? '--' : `${Math.round(summary.avgHumidity)}%`,
+            summary.avgHumidity === null ? '--' : `${Math.round(summary.avgHumidity)}%`,
             ''
           )}
           {renderTile(
@@ -655,13 +689,13 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
             ))}
           </div>
           </div>
-          <button onClick={handleDownloadCsv} disabled={loading || !chartPoints.length} className="glass-btn px-4 py-2 text-sm font-medium">
+          <button onClick={handleDownloadCsv} disabled={loading || !canExport} className="glass-btn px-4 py-2 text-sm font-medium">
             {t.output.downloadCsv}
           </button>
-          <button onClick={handleDownloadJson} disabled={loading || !chartPoints.length} className="glass-btn px-4 py-2 text-sm font-medium">
+          <button onClick={handleDownloadJson} disabled={loading || !canExport} className="glass-btn px-4 py-2 text-sm font-medium">
             {t.output.downloadJson}
           </button>
-          <button onClick={handleCopySummary} disabled={loading || !summary} className="glass-btn px-4 py-2 text-sm font-medium">
+          <button onClick={handleCopySummary} disabled={loading || !canExport || !summary} className="glass-btn px-4 py-2 text-sm font-medium">
             {t.output.copySummary}
           </button>
           {copiedAt && <span className="text-green-400 text-xs sm:text-sm self-center">{t.output.copied}</span>}

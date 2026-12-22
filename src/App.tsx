@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import type { TemperatureUnit, WeatherData, LocationData } from './services/weatherService';
-import { getCurrentLocation, getWeatherData, getWeatherDescription, getAQICategory } from './services/weatherService';
-import { storage, isValidCoordinate, isValidLatitude, isValidLongitude } from './utils/storage';
+import { getCurrentLocation, getWeatherData, getWeatherDescription, getAQICategory, convertTemp, convertWind } from './services/weatherService';
+import { storage, isValidCoordinate } from './utils/storage';
 import { HourlyForecast } from './components/HourlyForecast';
 import { DailyForecast } from './components/DailyForecast';
 import { Loading } from './components/Loading';
@@ -15,6 +15,7 @@ import { HistoryTab } from './components/Tabs/HistoryTab';
 import type { TabId } from './components/Tabs/TabBar';
 import { translations } from './i18n/translations';
 import type { Language, Translations } from './i18n/translations';
+import { parseUrlParams } from './utils/urlParams';
 import { bgCondition, weatherOverlay } from './domain/weatherCodes';
 
 const DEFAULT_LOCATION: LocationData = { latitude: 37.3382, longitude: -121.8863 };
@@ -37,32 +38,6 @@ const getStoredLocation = (): SelectedLocation => {
       return location;
   } catch { /* Use the default location when storage is unavailable or invalid. */ }
   return { ...DEFAULT_LOCATION, name: null };
-};
-
-const parseUrlParams = (): { lat?: number; lon?: number; city?: string; lang?: Language; unit?: TemperatureUnit } => {
-  const params = new URLSearchParams(window.location.search);
-  const latRaw = params.get('lat');
-  const lonRaw = params.get('lon');
-  let lat: number | undefined;
-  let lon: number | undefined;
-  if (latRaw !== null && latRaw.trim() !== '') {
-    const n = Number(latRaw);
-    if (Number.isFinite(n) && isValidLatitude(n)) lat = n;
-  }
-  if (lonRaw !== null && lonRaw.trim() !== '') {
-    const n = Number(lonRaw);
-    if (Number.isFinite(n) && isValidLongitude(n)) lon = n;
-  }
-  const cityRaw = params.get('city')?.trim().slice(0, 200);
-  const langRaw = params.get('lang');
-  const unitRaw = params.get('unit');
-  return {
-    lat,
-    lon,
-    city: cityRaw ? cityRaw : undefined,
-    lang: langRaw === 'en' || langRaw === 'zh' ? langRaw : undefined,
-    unit: unitRaw === 'celsius' || unitRaw === 'fahrenheit' ? unitRaw : undefined,
-  };
 };
 
 const updateUrl = (location: SelectedLocation, lang: Language, unit: TemperatureUnit) => {
@@ -112,6 +87,17 @@ function App() {
     if (lang === 'zh') return `${hour}:${String(minute).padStart(2, '0')}`;
     return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour >= 12 ? 'PM' : 'AM'}`;
   };
+
+  // Convert a stored Celsius temperature for display in the selected unit.
+  const displayTemp = (c: number | null | undefined) => {
+    if (c === null || c === undefined) return '--';
+    return Math.round(convertTemp(c, temperatureUnit) as number);
+  };
+  const displayWind = (kmh: number | null | undefined) => {
+    if (kmh === null || kmh === undefined) return '--';
+    return Math.round(convertWind(kmh, temperatureUnit) as number);
+  };
+  const precipSymbol = temperatureUnit === 'fahrenheit' ? ' in' : ' mm';
 
   // Clear the inline "copied" feedback after 2 seconds.
   useEffect(() => {
@@ -243,11 +229,15 @@ function App() {
     current.pm2_5 !== undefined &&
     current.pm2_5 !== null;
 
-// Precipitation in mm: 1 decimal when under 10, otherwise rounded to a whole number.
-const formatPrecip = (mm: number): string => (mm < 10 ? mm.toFixed(1) : Math.round(mm).toString());
-  const tempStr = Math.round(current.temperature_2m).toString();
-  const high = Math.round(weatherData.daily.temperature_2m_max[0]);
-  const low = Math.round(weatherData.daily.temperature_2m_min[0]);
+// Precipitation: 1 decimal when under 10, otherwise rounded to a whole number.
+// In imperial units, convert mm to inches.
+const formatPrecip = (mm: number): string => {
+  const value = temperatureUnit === 'fahrenheit' ? mm / 25.4 : mm;
+  return value < 10 ? value.toFixed(1) : Math.round(value).toString();
+};
+  const tempStr = displayTemp(current.temperature_2m);
+  const high = displayTemp(weatherData.daily.temperature_2m_max[0]);
+  const low = displayTemp(weatherData.daily.temperature_2m_min[0]);
 
   return (
     <div className="min-h-screen relative overflow-x-hidden">
@@ -428,10 +418,10 @@ const formatPrecip = (mm: number): string => (mm < 10 ? mm.toFixed(1) : Math.rou
             <div className="mb-10 animate-fade-in stagger-3">
             {/* Current-conditions detail panel — always visible above the tab bar, on all tabs */}
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8 animate-fade-in stagger-3">
-                  <BentoTile label={t.currentWeather.feelsLike} value={Math.round(current.apparent_temperature)} unit={`°${temperatureSymbol}`} sub={`${t.currentWeather.actual} ${Math.round(current.temperature_2m)}°${temperatureSymbol}`} />
-                  <BentoTile label={t.currentWeather.humidity} value={current.relative_humidity_2m} unit="%" sub={current.dew_point_2m !== undefined ? `${t.currentWeather.dewPoint} ${Math.round(current.dew_point_2m)}°${temperatureSymbol}` : ''} />
-                  <BentoTile label={t.currentWeather.windSpeed} value={Math.round(current.wind_speed_10m)} unit={windUnit} sub={current.wind_gusts_10m !== undefined ? `${t.currentWeather.gusts} ${Math.round(current.wind_gusts_10m)} ${windUnit}` : ''} />
-                  <BentoTile label={t.currentWeather.precipitation} value={formatPrecip(current.precipitation)} unit=" mm" sub={`${t.currentWeather.todayTotal} ${(weatherData.daily.precipitation_sum[0] ?? 0).toFixed(1)} mm`} />
+                  <BentoTile label={t.currentWeather.feelsLike} value={displayTemp(current.apparent_temperature)} unit={`°${temperatureSymbol}`} sub={`${t.currentWeather.actual} ${displayTemp(current.temperature_2m)}°${temperatureSymbol}`} />
+                  <BentoTile label={t.currentWeather.humidity} value={current.relative_humidity_2m} unit="%" sub={current.dew_point_2m !== undefined ? `${t.currentWeather.dewPoint} ${displayTemp(current.dew_point_2m)}°${temperatureSymbol}` : ''} />
+                  <BentoTile label={t.currentWeather.windSpeed} value={displayWind(current.wind_speed_10m)} unit={windUnit} sub={current.wind_gusts_10m !== undefined ? `${t.currentWeather.gusts} ${displayWind(current.wind_gusts_10m)} ${windUnit}` : ''} />
+                  <BentoTile label={t.currentWeather.precipitation} value={formatPrecip(current.precipitation)} unit={precipSymbol} sub={`${t.currentWeather.todayTotal} ${formatPrecip(weatherData.daily.precipitation_sum[0] ?? 0)}${precipSymbol}`} />
                   {/* Wind Direction is its own tile: compass label as value, arrow rotated to the direction.
                        When AQI data is unavailable it spans 2 columns so the grid never has an orphan half-row. */}
                   <BentoTile

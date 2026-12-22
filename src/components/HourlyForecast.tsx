@@ -1,5 +1,6 @@
 import type { WeatherData } from '../services/weatherService';
 import { WeatherIcon } from './WeatherIcon';
+import { convertTemp } from '../services/weatherService';
 import type { Translations, Language } from '../i18n/translations';
 import { translations } from '../i18n/translations';
 
@@ -38,8 +39,11 @@ export const HourlyForecast = ({ data, t, temperatureUnit, lang }: HourlyForecas
     return hour === 0 ? '12 AM' : hour < 12 ? `${hour} AM` : hour === 12 ? '12 PM' : `${hour - 12} PM`;
   };
 
+  // Convert stored Celsius temperatures for display in the selected unit.
+  const displayTemp = (c: number) => Math.round(convertTemp(c, temperatureUnit) as number);
+
   // Chart calculations
-  const temps = next24Hours.map(h => h.temperature);
+  const temps = next24Hours.map(h => displayTemp(h.temperature));
   const minTemp = Math.min(...temps);
   const maxTemp = Math.max(...temps);
   const tempRange = maxTemp - minTemp || 1; // Avoid division by zero
@@ -220,7 +224,7 @@ export const HourlyForecast = ({ data, t, temperatureUnit, lang }: HourlyForecas
                   fontFamily="system-ui"
                   className="temp-label"
                 >
-                  {Math.round(hour.temperature)}°
+                  {displayTemp(hour.temperature)}°
                 </text>
               </g>
             ))}
@@ -290,7 +294,7 @@ export const HourlyForecast = ({ data, t, temperatureUnit, lang }: HourlyForecas
               <WeatherIcon code={hour.weatherCode} isDay={hour.isDay} size={32} className="mb-2" />
 
               <div className="text-white text-sm sm:text-base font-medium mb-1">
-                {Math.round(hour.temperature)}°{temperatureUnit === 'fahrenheit' ? 'F' : 'C'}
+                {displayTemp(hour.temperature)}°{temperatureUnit === 'fahrenheit' ? 'F' : 'C'}
               </div>
 
               <div className="text-blue-200 text-xs sm:text-sm flex items-center gap-1">

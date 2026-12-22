@@ -20,4 +20,39 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+  // Service worker template (plain JS, service worker globals).
+  {
+    files: ['sw.template.js'],
+    languageOptions: {
+      ecmaVersion: 2020,
+      sourceType: 'script',
+      globals: {
+        ...globals.browser,
+        self: 'readonly',
+        caches: 'readonly',
+        Request: 'readonly',
+        Response: 'readonly',
+        URL: 'readonly',
+        location: 'readonly',
+        navigator: 'readonly',
+      },
+    },
+  },
+  // Cloudflare Pages Function (plain JS).
+  {
+    files: ['functions/city-photo.js'],
+    languageOptions: {
+      ecmaVersion: 2020,
+      sourceType: 'module',
+      globals: {
+        ...globals.browser,
+        Request: 'readonly',
+        Response: 'readonly',
+        URL: 'readonly',
+        fetch: 'readonly',
+        caches: 'readonly',
+        console: 'readonly',
+      },
+    },
+  },
 ])

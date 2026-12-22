@@ -53,6 +53,11 @@ export const HistoryChart = ({ points, unit, lang, mode, showRh }: HistoryChartP
   const n = points.length;
   if (n === 0) return null;
 
+  // If no temperature data is available at all (entirely unavailable range),
+  // render an empty state instead of a chart with misleading zero axes (B2-03).
+  const hasAnyTemp = points.some((p) => p.tempMax !== null || p.tempMean !== null || p.tempMin !== null);
+  if (!hasAnyTemp) return null;
+
   const chartWidth = 680;
   const chartHeight = 300;
   const paddingLeft = 56;
@@ -121,11 +126,13 @@ export const HistoryChart = ({ points, unit, lang, mode, showRh }: HistoryChartP
   };
 
   // Draw a smoothed line over a contiguous segment of valid points.
-  const segmentLine = (seg: number[], pts: { x: number; y: number; valid: boolean; i: number }[]) => {
+  const segmentLine = (seg: number[], pts: { x: number; y: number; valid: boolean; i: number }[], stroke: string) => {
     if (seg.length === 0) return null;
     const slice = seg.map((i) => pts[i]);
     if (seg.length === 1) return null; // single point handled by the dots layer
-    return <path key={seg.join(',')} d={smoothPath(slice)} fill="none" strokeLinecap="round" strokeLinejoin="round" />;
+    return (
+      <path key={seg.join(',')} d={smoothPath(slice)} fill="none" stroke={stroke} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    );
   };
 
   // Band fill for a contiguous segment: smoothed top left→right, then smoothed
@@ -233,11 +240,11 @@ export const HistoryChart = ({ points, unit, lang, mode, showRh }: HistoryChartP
 
         {/* High-low band: smoothed top + reversed smoothed bottom, per contiguous segment. */}
         {bandSegments.map((seg) => segmentBand(seg))}
-        {maxSegments.map((seg) => segmentLine(seg, maxPts))}
-        {minSegments.map((seg) => segmentLine(seg, minPts))}
+        {maxSegments.map((seg) => segmentLine(seg, maxPts, '#ffd97a'))}
+        {minSegments.map((seg) => segmentLine(seg, minPts, '#8fd8f2'))}
 
         {/* Daily mean temperature: white smoothed line with dots (gaps at nulls). */}
-        {meanSegments.map((seg) => segmentLine(seg, meanPts))}
+        {meanSegments.map((seg) => segmentLine(seg, meanPts, 'white'))}
         <g>
           {meanPts.filter((p) => p.valid).map((p) => (
             <circle key={p.i} cx={p.x} cy={p.y} r={3} fill="white" stroke="none" />

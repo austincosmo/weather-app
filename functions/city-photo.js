@@ -3,7 +3,7 @@
 // Wikimedia is blocked in mainland China, so CN visitors get bytes served
 // by us; everyone else is redirected straight to Wikimedia.
 const UA = { 'User-Agent': 'weather.digitalenergy.work city-photo proxy (contact: kzheng@muse.ai)' };
-const MAX_BYTES = 5_000_000;
+const MAX_BYTES = 5000000;
 const UPSTREAM_TIMEOUT_MS = 5000;
 // Raster MIME allowlist only; image/svg+xml and everything else is rejected.
 const RASTER_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
