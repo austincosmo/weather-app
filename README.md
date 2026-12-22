@@ -45,6 +45,12 @@ pnpm run dev
 
 4. Open your browser and navigate to `http://localhost:5173`
 
+## Environment variables 🔧
+
+| Variable | Default | Description |
+|---|---|---|
+| `VITE_PHOTO_PROXY_BASE` | `https://weather.digitalenergy.work` | Base URL of the city-photo proxy fallback used for cities without a curated static photo. |
+
 ## Usage 🚀
 
 1. When you first open the app, it will request permission to access your location
@@ -176,6 +182,7 @@ This project is open source and available under the MIT License.
 
 - Weather data provided by [Open-Meteo](https://open-meteo.com/)
 - Geocoding by [OpenStreetMap Nominatim](https://nominatim.openstreetmap.org/)
+- City photos: [Wikimedia Commons](https://commons.wikimedia.org/) (curated static photos for major cities; others fall back to the city-photo proxy). Per-card credit "Photo: Wikimedia Commons" is shown on the photo card when no per-photo credit is available in the repo.
 - Built with [React](https://react.dev/) and [Vite](https://vitejs.dev/)
 - Styled with [Tailwind CSS](https://tailwindcss.com/)
 

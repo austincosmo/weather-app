@@ -23,6 +23,7 @@ export default defineConfig([
   // Service worker template (plain JS, service worker globals).
   {
     files: ['sw.template.js'],
+    extends: [js.configs.recommended],
     languageOptions: {
       ecmaVersion: 2020,
       sourceType: 'script',
@@ -35,12 +36,15 @@ export default defineConfig([
         URL: 'readonly',
         location: 'readonly',
         navigator: 'readonly',
+        // __STATIC_ASSETS__ is injected by the build plugin (vite.config.ts).
+        __STATIC_ASSETS__: 'readonly',
       },
     },
   },
   // Cloudflare Pages Function (plain JS).
   {
     files: ['functions/city-photo.js'],
+    extends: [js.configs.recommended],
     languageOptions: {
       ecmaVersion: 2020,
       sourceType: 'module',

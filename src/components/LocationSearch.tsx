@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Translations, Language } from '../i18n/translations';
 
 interface GeocodingResult {
@@ -31,6 +31,61 @@ const GEOCODING_BASE = 'https://geocoding-api.open-meteo.com/v1/search';
 export const LocationSearch = ({ onLocationSelect, onCurrentLocation, t, lang }: LocationSearchProps) => {
   const [query, setQuery] = useState('');
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const LISTBOX_ID = 'city-search-listbox';
+
+  // Open/close and highlight tracking for the combobox.
+  const open = suggestions.length > 0;
+  const setQueryAndReset = (value: string) => {
+    setQuery(value);
+    setHighlightedIndex(-1);
+  };
+
+  const selectLocation = useCallback(
+    (location: Suggestion) => {
+      onLocationSelect(location.lat, location.lon, location.displayName);
+      setQueryAndReset('');
+    },
+    [onLocationSelect]
+  );
+
+  const handleKeyDown = useCallback((event: React.KeyboardEvent) => {
+    if (!open) return;
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setHighlightedIndex((prev) => Math.min(prev + 1, suggestions.length - 1));
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setHighlightedIndex((prev) => Math.max(prev - 1, -1));
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      const highlighted = suggestions[highlightedIndex];
+      if (highlighted) selectLocation(highlighted);
+      else if (suggestions[0]) selectLocation(suggestions[0]);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      setQueryAndReset(query);
+    }
+  }, [open, suggestions, highlightedIndex, query, selectLocation]);
+
+  // Select the first suggestion on submit.
+  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (suggestions[0]) selectLocation(suggestions[0]);
+  };
+
+  // Clicking outside the search clears the suggestions.
+  useEffect(() => {
+    const handleClick = (event: MouseEvent) => {
+      if (inputRef.current && !inputRef.current.contains(event.target as Node)) {
+        setSuggestions([]);
+        setHighlightedIndex(-1);
+      }
+    };
+    document.addEventListener('mousedown', handleClick);
+    return () => document.removeEventListener('mousedown', handleClick);
+  }, []);
 
   useEffect(() => {
     const trimmedQuery = query.trim();
@@ -80,36 +135,41 @@ export const LocationSearch = ({ onLocationSelect, onCurrentLocation, t, lang }:
     };
   }, [query, lang]);
 
-  const selectLocation = (location: Suggestion) => {
-    onLocationSelect(location.lat, location.lon, location.displayName);
-    setQuery('');
-    setSuggestions([]);
-  };
-
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (suggestions[0]) selectLocation(suggestions[0]);
-  };
-
   return (
     <div className="w-full max-w-md animate-fade-in stagger-2">
       <form onSubmit={handleSubmit} className="flex gap-2">
         <div className="relative flex-1 min-w-0">
           <input
+            ref={inputRef}
             type="text"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => setQueryAndReset(event.target.value)}
             placeholder={t.placeholder}
+            role="combobox"
+            aria-expanded={open}
+            aria-controls={LISTBOX_ID}
+            aria-activedescendant={highlightedIndex >= 0 ? `${LISTBOX_ID}-${highlightedIndex}` : undefined}
+            onKeyDown={handleKeyDown}
             className="w-full px-4 py-3.5 bg-white/10 border border-white/20 rounded-full text-white placeholder-white/60 focus:outline-none focus:ring-2 focus:ring-white/50 focus:border-transparent backdrop-blur-md"
           />
-          {suggestions.length > 0 && (
-            <ul className="absolute z-50 w-full mt-2 overflow-hidden rounded-2xl border border-white/40 bg-slate-950 text-left shadow-2xl ring-1 ring-black/50 divide-y divide-white/10">
-              {suggestions.map((location) => (
+          {open && (
+            <ul
+              id={LISTBOX_ID}
+              role="listbox"
+              className="absolute z-50 w-full mt-2 overflow-hidden rounded-2xl border border-white/40 bg-slate-950 text-left shadow-2xl ring-1 ring-black/50 divide-y divide-white/10"
+            >
+              {suggestions.map((location, index) => (
                 <li key={`${location.lat}-${location.lon}`}>
                   <button
                     type="button"
+                    role="option"
+                    id={`${LISTBOX_ID}-${index}`}
+                    aria-selected={highlightedIndex === index}
+                    onMouseEnter={() => setHighlightedIndex(index)}
                     onClick={() => selectLocation(location)}
-                    className="w-full px-4 py-3 text-left text-sm text-white/95 hover:bg-sky-500/30 focus:bg-sky-500/30 transition-colors"
+                    className={`w-full px-4 py-3 text-left text-sm text-white/95 transition-colors ${
+                      highlightedIndex === index ? 'bg-sky-500/30' : 'hover:bg-sky-500/30 focus:bg-sky-500/30'
+                    }`}
                   >
                     {location.displayName}
                   </button>

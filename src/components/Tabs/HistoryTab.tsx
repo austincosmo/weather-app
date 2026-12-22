@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ArchiveDay } from '../../services/weatherService';
 import { getArchiveData, parseArchiveDays } from '../../services/weatherService';
 import { addDays, formatCalendarDate, parseCalendarDate } from '../../utils/calendar';
+import { convertTemp, convertWind } from '../../utils/units';
 import { HistoryChart } from './HistoryChart';
 import type { TabId } from './TabBar';
 import type { Language } from '../../i18n/translations';
@@ -29,10 +30,14 @@ export interface HistoryTabProps {
     loading: string;
     errorFetch: string;
     coverage: string;
+    common: {
+      dismiss: string;
+    };
     errors: {
       invalidRange: string;
       futureEnd: string;
       startTooEarly: string;
+      retry: string;
     };
     summary: {
       title: string;
@@ -80,9 +85,6 @@ const PRESETS: { id: PresetId; labelKey: keyof HistoryTabProps['t']['presets'] }
   { id: 'sameMonthLastYear', labelKey: 'sameMonthLastYear' },
   { id: 'custom', labelKey: 'custom' },
 ];
-
-const convertTemp = (c: number | null, unit: 'celsius' | 'fahrenheit'): number | null =>
-  c === null || c === undefined ? null : unit === 'fahrenheit' ? c * 9 / 5 + 32 : c;
 
 const unitSymbol = (unit: 'celsius' | 'fahrenheit') => (unit === 'fahrenheit' ? 'F' : 'C');
 
@@ -267,11 +269,14 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
   }, [preset, customStart, customEnd, today]);
 
   const selectPreset = useCallback((id: PresetId) => {
-    const computed = computePresetRange(id, today);
     setPreset(id);
-    setRange(computed);
     setError(null);
     setValidationError(null);
+    // Custom only opens the draft inputs; no fetch happens until the user
+    // clicks Load (which calls loadCustom and sets range).
+    if (id !== 'custom') {
+      setRange(computePresetRange(id, today));
+    }
   }, [today]);
 
   const loadCustom = useCallback(() => {
@@ -314,16 +319,26 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
         rhMax: mean(ds.filter((d) => d.rhMax !== null).map((d) => d.rhMax!)),
         rhMean: mean(ds.filter((d) => d.rhMean !== null).map((d) => d.rhMean!)),
         rhMin: mean(ds.filter((d) => d.rhMin !== null).map((d) => d.rhMin!)),
-        precip: mean(ds.filter((d) => d.precip !== null).map((d) => d.precip!)) * ds.length,
+        precip:
+          ds.filter((d) => d.precip !== null).length > 0
+            ? ds.filter((d) => d.precip !== null).reduce((a, d) => a + d.precip!, 0)
+            : null,
         windMax: mean(ds.filter((d) => d.windMax !== null).map((d) => d.windMax!)),
       };
     });
   }, []);
 
+  // Aggregate long custom ranges (>180 days) to monthly points so the chart
+  // stays performant (the 12-month preset already aggregates monthly).
+  const rangeDays = range
+    ? Math.ceil((new Date(range.end).getTime() - new Date(range.start).getTime()) / 86400000)
+    : 0;
+  const shouldAggregate = preset === 'last12months' || (preset === 'custom' && rangeDays > 180);
+
   const chartPoints = useMemo(() => {
     if (!data) return [];
-    return preset === 'last12months' ? monthlyAggregate(data) : data;
-  }, [data, preset, monthlyAggregate]);
+    return shouldAggregate ? monthlyAggregate(data) : data;
+  }, [data, shouldAggregate, monthlyAggregate]);
 
   const isMonthly = preset === 'last12months';
 
@@ -349,7 +364,7 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
       : null;
 
     const rainValues = data.filter((d) => d.precip !== null).map((d) => d.precip!);
-    const rainTotal = rainValues.reduce((a, b) => a + b, 0);
+    const rainTotal = rainValues.length > 0 ? rainValues.reduce((a, b) => a + b, 0) : null;
     const rainyDays = rainValues.filter((v) => v > 0).length;
 
     const hottest = withMax.length
@@ -360,8 +375,8 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
       : null;
 
     const meanValues = withMean.map((d) => d.tempMean!);
-    const hdd = meanValues.reduce((a, d) => a + Math.max(0, 18 - d), 0);
-    const cdd = meanValues.reduce((a, d) => a + Math.max(0, d - 18), 0);
+    const hdd = meanValues.length > 0 ? meanValues.reduce((a, d) => a + Math.max(0, 18 - d), 0) : null;
+    const cdd = meanValues.length > 0 ? meanValues.reduce((a, d) => a + Math.max(0, d - 18), 0) : null;
 
     return { avgHigh, avgLow, avgHumidity, avgMean, windiest, rainTotal, rainyDays, hottest, coldest, hdd, cdd };
   }, [data]);
@@ -374,8 +389,15 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
   }, [data]);
 
   const formatTemp = (celsius: number | null) =>
-    celsius === null ? '--' : `${Math.round(convertTemp(celsius, unit) as number)}°${symbol}`;
+    celsius === null ? '—' : `${Math.round(convertTemp(celsius, unit) as number)}°${symbol}`;
   const formatNumber = (value: number) => new Intl.NumberFormat(lang).format(Math.round(value));
+  const precipUnit = unit === 'fahrenheit' ? 'in' : 'mm';
+  const windUnit = unit === 'fahrenheit' ? 'mph' : 'km/h';
+  // Precipitation comes in mm from the archive; show inches in imperial mode.
+  const formatPrecip = (mm: number) => {
+    const value = unit === 'fahrenheit' ? mm / 25.4 : mm;
+    return value < 10 ? value.toFixed(1) : Math.round(value).toString();
+  };
 
   const downloadFile = (content: string, type: string, filename: string) => {
     const blob = new Blob([content], { type });
@@ -458,8 +480,8 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
     lines.push(`${t.output.range}: ${formatCalendarDate(range.start, lang)} – ${formatCalendarDate(range.end, lang)} (${n} days)`);
     lines.push(`${t.summary.avgHigh}: ${formatTemp(s.avgHigh)}`);
     lines.push(`${t.summary.avgLow}: ${formatTemp(s.avgLow)}`);
-    lines.push(`${t.summary.avgHumidity}: ${s.avgHumidity === null ? '--' : Math.round(s.avgHumidity)}%`);
-    lines.push(`${t.summary.rainTotal}: ${s.rainTotal.toFixed(1)} mm (${s.rainyDays} ${t.summary.rainyDays})`);
+    lines.push(`${t.summary.avgHumidity}: ${s.avgHumidity === null ? '—' : Math.round(s.avgHumidity)}%`);
+    lines.push(`${t.summary.rainTotal}: ${s.rainTotal === null ? '—' : `${formatPrecip(s.rainTotal)} ${precipUnit}`} (${s.rainyDays} ${t.summary.rainyDays})`);
     lines.push(
       `${t.summary.hottest}: ${formatTemp(s.hottest?.tempMax ?? null)} ${t.output.on} ${
         s.hottest ? formatCalendarDate(s.hottest.date, lang) : '--'
@@ -472,8 +494,8 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
         }`
       );
     } else {
-      lines.push(`${t.summary.hdd}: ${formatNumber(s.hdd)} ${t.summary.degreeDays}`);
-      lines.push(`${t.summary.cdd}: ${formatNumber(s.cdd)} ${t.summary.degreeDays}`);
+      lines.push(`${t.summary.hdd}: ${s.hdd === null ? '—' : formatNumber(s.hdd)} ${t.summary.degreeDays}`);
+      lines.push(`${t.summary.cdd}: ${s.cdd === null ? '—' : formatNumber(s.cdd)} ${t.summary.degreeDays}`);
     }
     lines.push('');
     lines.push(t.output.source);
@@ -504,14 +526,14 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
         <div className="flex gap-2 shrink-0">
           <button
             onClick={retry}
-            aria-label="Retry"
+            aria-label={t.errors.retry}
             className="glass-btn w-[44px] h-[44px] flex items-center justify-center shrink-0"
           >
             <span aria-hidden="true" className="text-white text-xl leading-none">⟳</span>
           </button>
           <button
             onClick={() => setErrorDismissed(true)}
-            aria-label="Dismiss"
+            aria-label={t.common.dismiss}
             className="glass-btn w-[44px] h-[44px] flex items-center justify-center shrink-0"
           >
             <span aria-hidden="true" className="text-white text-xl leading-none">×</span>
@@ -640,12 +662,14 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
           )}
           {renderTile(
             t.summary.maxWind,
-            summary.windiest ? `${Math.round(summary.windiest?.windMax ?? 0)} km/h` : '--',
+            summary.windiest
+              ? `${Math.round(convertWind(summary.windiest.windMax, unit) ?? 0)} ${windUnit}`
+              : '—',
             summary.windiest ? `${t.output.on} ${formatCalendarDate(summary.windiest.date, lang)}` : ''
           )}
           {renderTile(
             t.summary.rainTotal,
-            `${summary.rainTotal.toFixed(1)} mm`,
+            summary.rainTotal === null ? '—' : `${formatPrecip(summary.rainTotal)} ${precipUnit}`,
             `${summary.rainyDays} ${t.summary.rainyDays}`
           )}
           {renderTile(
@@ -656,7 +680,7 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
           {isMonthly ? (
             renderTile(
               `${t.summary.hdd} / ${t.summary.cdd}`,
-              `${formatNumber(summary.hdd)} · ${formatNumber(summary.cdd)}`,
+              summary.hdd === null || summary.cdd === null ? '—' : `${formatNumber(summary.hdd)} · ${formatNumber(summary.cdd)}`,
               `${t.summary.degreeDays} ${t.summary.base}`
             )
           ) : (

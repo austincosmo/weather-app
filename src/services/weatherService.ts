@@ -42,7 +42,11 @@ export interface LocationData {
   city?: string;
 }
 
-export type TemperatureUnit = 'celsius' | 'fahrenheit';
+import { convertTemp, convertWind, type TemperatureUnit } from '../utils/units';
+
+// Re-exported for consumers that import from the weather service (tests, App).
+export { convertTemp, convertWind };
+export type { TemperatureUnit };
 
 // The app always fetches metric (Celsius / km/h) from the API and converts at
 // render time. This keeps the displayed data bound to the unit it was fetched
@@ -100,21 +104,6 @@ export interface ArchiveResponse {
   };
 }
 
-// Convert a Celsius temperature to the requested unit. Returns null (not 32F)
-// when the input is null, so imperial exports never fabricate a freezing value
-// from missing data (B2-02).
-export const convertTemp = (c: number | null, unit: TemperatureUnit): number | null => {
-  if (c === null || c === undefined) return null;
-  return unit === 'fahrenheit' ? c * 9 / 5 + 32 : c;
-};
-
-// Convert a km/h wind speed to the requested unit. Returns null when the input
-// is null.
-export const convertWind = (kmh: number | null, unit: TemperatureUnit): number | null => {
-  if (kmh === null || kmh === undefined) return null;
-  return unit === 'fahrenheit' ? kmh * 0.621371 : kmh;
-};
-
 export const getWeatherData = async (
   latitude: number,
   longitude: number,
@@ -162,38 +151,34 @@ export const getWeatherData = async (
     wind_speed_unit: METRIC_WIND_UNIT,
   });
 
+  const weatherResponse = await fetch(`${WEATHER_API_BASE}?${params}`, { signal });
+  if (!weatherResponse.ok) {
+    throw new Error('Failed to fetch weather data');
+  }
+  return weatherResponse.json();
+};
+
+// Air quality loads independently so a slow/hanging AQI request never delays
+// the forecast render. Returns null on any failure (tile stays hidden).
+export const getAirQualityData = async (
+  latitude: number,
+  longitude: number,
+  signal?: AbortSignal
+): Promise<{ us_aqi?: number; pm2_5?: number } | null> => {
   const aqiParams = new URLSearchParams({
     latitude: latitude.toString(),
     longitude: longitude.toString(),
     current: ['us_aqi', 'pm2_5'].join(','),
     timezone: 'auto',
   });
-
-  // Forecast + air quality in parallel; AQI failure must not fail the whole load.
-  const [weatherResp, aqiResp] = await Promise.allSettled([
-    fetch(`${WEATHER_API_BASE}?${params}`, { signal }),
-    fetch(`${AIR_QUALITY_API_BASE}?${aqiParams}`, { signal }),
-  ]);
-
-  if (weatherResp.status === 'rejected') throw weatherResp.reason;
-  const weatherResponse = weatherResp.value;
-  if (!weatherResponse.ok) {
-    throw new Error('Failed to fetch weather data');
+  try {
+    const resp = await fetch(`${AIR_QUALITY_API_BASE}?${aqiParams}`, { signal });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    return { us_aqi: data.current?.us_aqi, pm2_5: data.current?.pm2_5 };
+  } catch {
+    return null;
   }
-
-  const weatherData = await weatherResponse.json();
-
-  // AQI failure does not fail the load; AQI tile shows unavailable state.
-  if (aqiResp.status === 'fulfilled') {
-    const aqiResponse = aqiResp.value;
-    if (aqiResponse.ok) {
-      const aqiData = await aqiResponse.json();
-      weatherData.current.us_aqi = aqiData.current?.us_aqi;
-      weatherData.current.pm2_5 = aqiData.current?.pm2_5;
-    }
-  }
-
-  return weatherData;
 };
 
 export const getPastDaysData = async (
@@ -346,30 +331,4 @@ export const getAQICategory = (aqi: number, lang: 'en' | 'zh' = 'en'): { label: 
   return { label: lang === 'zh' ? '危险' : 'Hazardous', color: 'text-red-600 dark:text-red-400' };
 };
 
-export const getBackgroundClass = (weatherCode: number, isDay: number): string => {
-  const isDaytime = isDay === 1;
-  
-  if (weatherCode === 0) {
-    return isDaytime ? 'bg-gradient-to-br from-blue-400 via-blue-600 to-indigo-800' : 'bg-gradient-to-br from-indigo-900 via-blue-900 to-slate-900';
-  }
-  if (weatherCode <= 3) {
-    return isDaytime ? 'bg-gradient-to-br from-blue-300 via-blue-500 to-indigo-700' : 'bg-gradient-to-br from-indigo-800 via-blue-800 to-slate-900';
-  }
-  if (weatherCode <= 48) {
-    return isDaytime ? 'bg-gradient-to-br from-slate-400 via-slate-500 to-slate-700' : 'bg-gradient-to-br from-slate-700 via-slate-800 to-slate-900';
-  }
-  if (weatherCode <= 57 || weatherCode <= 67) {
-    return isDaytime ? 'bg-gradient-to-br from-blue-500 via-blue-700 to-indigo-800' : 'bg-gradient-to-br from-indigo-900 via-blue-900 to-slate-900';
-  }
-  if (weatherCode <= 77) {
-    return isDaytime ? 'bg-gradient-to-br from-blue-200 via-blue-400 to-indigo-700' : 'bg-gradient-to-br from-indigo-800 via-blue-700 to-slate-900';
-  }
-  if (weatherCode <= 82) {
-    return isDaytime ? 'bg-gradient-to-br from-blue-500 via-blue-700 to-indigo-800' : 'bg-gradient-to-br from-indigo-900 via-blue-900 to-slate-900';
-  }
-  if (weatherCode <= 86) {
-    return isDaytime ? 'bg-gradient-to-br from-blue-200 via-blue-400 to-indigo-700' : 'bg-gradient-to-br from-indigo-800 via-blue-700 to-slate-900';
-  }
-  // Thunderstorm
-  return isDaytime ? 'bg-gradient-to-br from-purple-500 via-purple-700 to-indigo-900' : 'bg-gradient-to-br from-purple-900 via-indigo-900 to-slate-900';
-};
+

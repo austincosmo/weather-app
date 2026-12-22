@@ -1,107 +1,121 @@
-import { describe, it, expect } from 'vitest';
-import { render } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { HistoryTab, type HistoryTabProps } from './HistoryTab';
+import { getArchiveData } from '../../services/weatherService';
+import { translations } from '../../i18n/translations';
 
-const t = {
-  title: 'History',
-  presets: { last30: 'Last 30 days', last90: 'Last 90 days', last12Months: 'Last 12 months', sameMonthLastYear: 'Same month last year', custom: 'Custom range' },
-  startDate: 'Start date',
-  endDate: 'End date',
-  load: 'Load',
-  loading: 'Loading history data…',
-  errorFetch: 'Failed to load history data. Please try again.',
-  coverage: 'Data for {covered} of {total} days',
-  errors: { invalidRange: 'Start date must be before or equal to end date.', futureEnd: 'End date cannot be in the future.', startTooEarly: 'Start date must be on or after 1940-01-01.' },
-  summary: { title: 'History Summary', avgHigh: 'Avg High', avgLow: 'Avg Low', avgHumidity: 'Avg Humidity', avgMean: 'Avg Temp', maxWind: 'Max Wind', rainTotal: 'Rain Total', rainyDays: 'Rainy Days', hottest: 'Hottest', coldest: 'Coldest', hdd: 'HDD', cdd: 'CDD', degreeDays: 'degree-days', base: 'base 18°C' },
-  output: { downloadCsv: 'Download CSV', downloadJson: 'Download JSON', copySummary: 'Copy Summary', copied: 'Copied!', exportUnits: 'Export units', metric: 'Metric °C', imperial: 'Imperial °F', source: 'Open-Meteo archive (ERA5 reanalysis).', range: 'Range', on: 'on' },
-  legend: { meanTemp: 'Mean Temp', range: 'High–Low Range', rain: 'Rain', humidity: 'Humidity' },
-} as unknown as HistoryTabProps['t'];
+const t = translations['en'].history as unknown as HistoryTabProps['t'];
 
-const defaultProps = {
-  lat: 37.3382,
-  lon: -121.8863,
-  unit: 'celsius' as const,
-  lang: 'en' as const,
-  activeTab: 'history' as const,
-  today: '2026-12-22',
-  city: 'San Jose',
-  t,
+// Mock the archive fetch so the component exercises production parsing,
+// aggregation, and download logic without hitting the network or the
+// module-level archiveCache (which would leak data between tests).
+vi.mock('../../services/weatherService', async () => {
+  const actual = await vi.importActual('../../services/weatherService');
+  return {
+    ...actual,
+    getArchiveData: vi.fn(),
+  };
+});
+
+const mockedGetArchiveData = getArchiveData as ReturnType<typeof vi.fn>;
+
+const archiveResponse = (overrides: Record<string, (number | null)[]> = {}) => {
+  // Fresh arrays on every call so tests never share array references.
+  const base = {
+    time: ['2026-12-18', '2026-12-19'],
+    temperature_2m_max: [10, 12],
+    temperature_2m_mean: [8, 10],
+    temperature_2m_min: [5, 7],
+    relative_humidity_2m_mean: [60, 65],
+    relative_humidity_2m_max: [70, 75],
+    relative_humidity_2m_min: [50, 55],
+    precipitation_sum: [0, 2],
+    wind_speed_10m_max: [10, 15],
+  };
+  return {
+    latitude: 37.3382,
+    longitude: -121.8863,
+    timezone: 'America/Los_Angeles',
+    daily: { ...base, ...overrides },
+  };
 };
 
-describe('HistoryTab regression (B2-01..B2-05)', () => {
-  // B2-02: convertTemp(null, 'fahrenheit') must be null, never 32.
-  // This is exercised at the unit level in weatherService.test.ts;
-  // here we verify the CSV cell function renders blank for null.
-  it('imperial CSV null temperature stays blank, never 32F (B2-02)', () => {
-    const cell = (value: number | null) => (value === null ? '' : value.toString());
-    // Old buggy behavior: null * 9/5 + 32 = 32. New behavior: null stays null.
-    expect(cell(null)).toBe('');
-    expect(cell(0)).toBe('0');
-    expect(cell(10)).toBe('10');
+const baseProps = (today: string): HistoryTabProps => ({
+  lat: 37.3382,
+  lon: -121.8863,
+  unit: 'celsius',
+  lang: 'en',
+  activeTab: 'history',
+  today,
+  city: 'San Jose',
+  t,
+});
+
+describe('HistoryTab (production behavior)', () => {
+  beforeEach(() => {
+    mockedGetArchiveData.mockReset();
   });
 
-  // B2-03: all-null stats should show '—' via formatTemp(null) -> '--'
-  it('formatTemp renders — for null values (B2-03)', () => {
-    const formatTemp = (celsius: number | null) =>
-      celsius === null ? '--' : `${Math.round(celsius)}°C`;
-    expect(formatTemp(null)).toBe('--');
-    expect(formatTemp(10)).toBe('10°C');
-    expect(formatTemp(0)).toBe('0°C');
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
-  // B2-04: unit toggle converts from metric source of truth, no relabeling.
-  // 0C = 32F, 100C = 212F - convert at render, not relabel stored data.
-  it('converts metric source of truth at render, no relabel (B2-04)', () => {
-    const convertTemp = (c: number | null, unit: 'celsius' | 'fahrenheit'): number | null => {
-      if (c === null || c === undefined) return null;
-      return unit === 'fahrenheit' ? c * 9 / 5 + 32 : c;
-    };
-    expect(convertTemp(0, 'fahrenheit')).toBe(32);
-    expect(convertTemp(100, 'fahrenheit')).toBe(212);
-    expect(convertTemp(null, 'fahrenheit')).toBeNull();
+  it('renders all-null archive values as — with an empty chart', async () => {
+    mockedGetArchiveData.mockResolvedValue(
+      archiveResponse({
+        temperature_2m_max: [null, null],
+        temperature_2m_mean: [null, null],
+        temperature_2m_min: [null, null],
+        relative_humidity_2m_mean: [null, null],
+        precipitation_sum: [null, null],
+        wind_speed_10m_max: [null, null],
+      })
+    );
+
+    const { container } = render(<HistoryTab {...baseProps('2026-12-22')} />);
+
+    // All stats have no valid data, so they render "—" instead of 0.
+    await waitFor(() => expect(screen.getAllByText('—').length).toBeGreaterThan(0));
+    // HistoryChart returns null when every temperature is null (no 680x300 chart svg).
+    expect(container.querySelector('svg[viewBox="0 0 680 300"]')).toBeNull();
   });
 
-  // B2-05: HistoryChart temperature paths must have explicit stroke attributes.
-  // Verified in HistoryChart.test.tsx; here we confirm the concept.
-  it('temperature paths require explicit stroke attributes (B2-05)', () => {
-    // A path with only strokeLinecap/strokeLinejoin but no stroke is invisible.
-    // The fix adds explicit stroke="#ffd97a", stroke="#8fd8f2", stroke="white".
-    const pathWithStroke = { stroke: '#ffd97a' as string, strokeLinecap: 'round', strokeLinejoin: 'round' };
-    const pathWithoutStroke = { strokeLinecap: 'round', strokeLinejoin: 'round' } as { strokeLinecap: string; strokeLinejoin: string };
-    expect(pathWithStroke.stroke).not.toBeNull();
-    expect((pathWithoutStroke as { stroke?: string }).stroke).toBeUndefined();
+  it('downloads actual CSV content produced by production logic', async () => {
+    mockedGetArchiveData.mockResolvedValue(archiveResponse());
+
+    render(<HistoryTab {...baseProps('2026-12-21')} />);
+
+    await waitFor(() => {
+      const btn = screen.getByText('Download CSV') as HTMLButtonElement;
+      expect(btn.disabled).toBe(false);
+    });
+
+    let capturedBlob: Blob | null = null;
+    const createObjectURL = vi
+      .spyOn(URL, 'createObjectURL')
+      .mockImplementation((blob: Blob | MediaSource) => {
+        if (blob instanceof Blob) capturedBlob = blob;
+        return 'mock-url';
+      });
+
+    fireEvent.click(screen.getByText('Download CSV'));
+
+    expect(capturedBlob).not.toBeNull();
+    const csv = await capturedBlob!.text();
+
+    createObjectURL.mockRestore();
+
+    expect(csv).toContain('date,temp_max_c,temp_mean_c,temp_min_c,rh_max_pct,rh_mean_pct,rh_min_pct,precip_mm,wind_max_kmh');
+    expect(csv).toContain('2026-12-18,10,8,5,70,60,50,0,10');
+    expect(csv).toContain('2026-12-19,12,10,7,75,65,55,2,15');
   });
 
-  // B2-01: export labeling guard - verify canExport conceptually.
-  // When committedRange doesn't match current range, exports disabled.
-  it('export guard: committed range must match current selection (B2-01)', () => {
-    const canExport = (data: unknown, committedRange: { start: string; end: string } | null,
-                        range: { start: string; end: string } | null,
-                        committedCity: string, city: string,
-                        loadFailed: boolean, error: unknown) => {
-      if (!data) return false;
-      if (!committedRange || !range) return false;
-      if (committedRange.start !== range.start || committedRange.end !== range.end) return false;
-      if (committedCity !== city) return false;
-      if (loadFailed || error) return false;
-      return true;
-    };
+  it('shows the failed-request state with a retry button', async () => {
+    mockedGetArchiveData.mockRejectedValue(new Error('archive down'));
 
-    // Matching: export allowed
-    expect(canExport([], { start: 'a', end: 'b' }, { start: 'a', end: 'b' }, 'SF', 'SF', false, null)).toBe(true);
-    // Mismatched range: export disabled
-    expect(canExport([], { start: 'a', end: 'b' }, { start: 'c', end: 'd' }, 'SF', 'SF', false, null)).toBe(false);
-    // Mismatched city: export disabled
-    expect(canExport([], { start: 'a', end: 'b' }, { start: 'a', end: 'b' }, 'SF', 'NY', false, null)).toBe(false);
-    // Load failed: export disabled
-    expect(canExport([], { start: 'a', end: 'b' }, { start: 'a', end: 'b' }, 'SF', 'SF', true, null)).toBe(false);
-    // Error set: export disabled
-    expect(canExport([], { start: 'a', end: 'b' }, { start: 'a', end: 'b' }, 'SF', 'SF', false, 'err')).toBe(false);
-  });
+    render(<HistoryTab {...baseProps('2026-12-20')} />);
 
-  // Component renders without crashing
-  it('renders HistoryTab component', () => {
-    const { container } = render(<HistoryTab {...defaultProps} />);
-    expect(container).not.toBeNull();
+    await waitFor(() => screen.getByText('Failed to load history data. Please try again.'));
+    expect(screen.getByRole('button', { name: 'Try Again' })).toBeDefined();
   });
 });

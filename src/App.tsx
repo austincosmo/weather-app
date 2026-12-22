@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import type { TemperatureUnit, WeatherData, LocationData } from './services/weatherService';
-import { getCurrentLocation, getWeatherData, getWeatherDescription, getAQICategory, convertTemp, convertWind } from './services/weatherService';
+import { getCurrentLocation, getWeatherData, getAirQualityData, getWeatherDescription, getAQICategory } from './services/weatherService';
+import { convertTemp, convertWind } from './utils/units';
 import { storage, isValidCoordinate } from './utils/storage';
 import { HourlyForecast } from './components/HourlyForecast';
 import { DailyForecast } from './components/DailyForecast';
@@ -69,10 +70,21 @@ function App() {
   const [error, setError] = useState<string | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [errorDismissed, setErrorDismissed] = useState(false);
+  // Committed display location: the city/coords whose weather is currently
+  // shown. Only updated on a successful fetch, so a failed city change never
+  // relabels previous weather (no "Paris heading + Beijing data").
   const [location, setLocation] = useState<SelectedLocation>(initialLocation);
+  // The coords + name currently being fetched; separate from the committed
+  // display location so the heading isn't relabeled until the fetch succeeds.
+  const [fetchCoords, setFetchCoords] = useState<SelectedLocation>(initialLocation);
   const [lang, setLang] = useState<Language>(() => urlParams.lang ?? ((storage.get(STORAGE_KEYS.language, 'en') as string) === 'zh' ? 'zh' : 'en'));
+  // Reflect the UI language on the document element (en/zh) for i18n and CSS.
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
   const [temperatureUnit, setTemperatureUnit] = useState<TemperatureUnit>(() => urlParams.unit ?? ((storage.get(STORAGE_KEYS.unit, 'celsius') as string) === 'fahrenheit' ? 'fahrenheit' : 'celsius'));
   const [activeTab, setActiveTab] = useState<TabId>('forecast');
+  const [updateAvailable, setUpdateAvailable] = useState(false);
   const city = location.name ?? (lang === 'zh' ? '圣何塞' : 'San Jose');
   const [photoShown, setPhotoShown] = useState(true);
   const [copiedAt, setCopiedAt] = useState<number | null>(null);
@@ -124,8 +136,8 @@ function App() {
   // weatherData here, which would break the callback's dependency array).
   const loadedRef = useRef(false);
 
-  const fetchWeather = useCallback(async (latitude: number, longitude: number, unit: TemperatureUnit, isRefresh = false) => {
-    // Abort any in-flight request for the previous location/unit.
+  const fetchWeather = useCallback(async (latitude: number, longitude: number, name: string | null, isRefresh = false) => {
+    // Abort any in-flight request for the previous location.
     if (abortRef.current) abortRef.current.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -142,12 +154,25 @@ function App() {
     setError(null);
 
     try {
-      const data = await getWeatherData(latitude, longitude, unit, controller.signal);
+      // Always fetch metric; temperatureUnit is converted at render (B2-04).
+      // Unit toggles must not refetch.
+      const data = await getWeatherData(latitude, longitude, undefined, controller.signal);
       // Ignore stale responses (a newer request started while this was in flight).
       if (requestId !== requestIdRef.current) return;
       loadedRef.current = true;
       setWeatherData(data);
+      // AQI loads independently; forecast renders without waiting for it.
+      void getAirQualityData(latitude, longitude, controller.signal).then((aqi) => {
+        if (!aqi || requestId !== requestIdRef.current) return;
+        setWeatherData((prev) =>
+          prev ? { ...prev, current: { ...prev.current, us_aqi: aqi.us_aqi, pm2_5: aqi.pm2_5 } } : prev
+        );
+      });
       setError(null);
+      // Commit the display location only after a successful fetch, so a failed
+      // city change never relabels previous weather (no "Paris heading +
+      // Beijing data").
+      setLocation({ latitude, longitude, name });
     } catch {
       if (requestId !== requestIdRef.current) return;
       if (controller.signal.aborted) return;
@@ -163,8 +188,8 @@ function App() {
   }, []);
 
   useEffect(() => {
-    fetchWeather(location.latitude, location.longitude, temperatureUnit);
-  }, [fetchWeather, location.latitude, location.longitude, temperatureUnit]);
+    fetchWeather(fetchCoords.latitude, fetchCoords.longitude, fetchCoords.name);
+  }, [fetchWeather, fetchCoords.latitude, fetchCoords.longitude, fetchCoords.name]);
 
   // Auto-dismiss the location error banner after ~8 seconds; manual dismissal remains available.
   useEffect(() => {
@@ -181,9 +206,61 @@ function App() {
     updateUrl(location, lang, temperatureUnit);
   }, [location, lang, temperatureUnit]);
 
+  // Service worker updates: a new worker taking over only auto-reloads when the
+  // tab is hidden or no input is focused (so in-progress input isn't dropped);
+  // otherwise an update banner is shown the user can trigger reload from.
+  const isReloadingRef = useRef(false);
+  const hadControllerRef = useRef(navigator.serviceWorker.controller !== null);
+
+  const installUpdate = useCallback(() => {
+    isReloadingRef.current = true;
+    window.location.reload();
+  }, []);
+
+  useEffect(() => {
+    if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
+
+    const updateServiceWorker = async () => {
+      try {
+        const registration = await navigator.serviceWorker.register('/sw.js', {
+          updateViaCache: 'none',
+        });
+        await registration.update();
+      } catch {
+        // Service worker registration/update failures are non-fatal.
+      }
+    };
+
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (isReloadingRef.current || !navigator.serviceWorker.controller) return;
+      if (!hadControllerRef.current) {
+        hadControllerRef.current = true;
+        return;
+      }
+      const inputFocused = document.activeElement !== document.body;
+      if (document.hidden || !inputFocused) {
+        isReloadingRef.current = true;
+        window.location.reload();
+      } else {
+        setUpdateAvailable(true);
+      }
+    });
+
+    window.addEventListener('load', updateServiceWorker);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') updateServiceWorker();
+    });
+    return () => {
+      window.removeEventListener('load', updateServiceWorker);
+      document.removeEventListener('visibilitychange', updateServiceWorker);
+    };
+  }, []);
+
   const handleLocationSelect = (latitude: number, longitude: number, cityName: string) => {
     setLocationError(null);
-    setLocation({ latitude, longitude, name: cityName });
+    // Target the new coords for the fetch, but don't relabel the committed
+    // display location until the fetch succeeds (see fetchWeather success path).
+    setFetchCoords({ latitude, longitude, name: cityName });
   };
 
   const handleCurrentLocation = async () => {
@@ -204,7 +281,7 @@ function App() {
     }
   };
 
-  const handleRefresh = () => fetchWeather(location.latitude, location.longitude, temperatureUnit, true);
+  const handleRefresh = () => fetchWeather(location.latitude, location.longitude, location.name, true);
 
   const handleShare = async () => {
     try {
@@ -238,6 +315,12 @@ const formatPrecip = (mm: number): string => {
   const tempStr = displayTemp(current.temperature_2m);
   const high = displayTemp(weatherData.daily.temperature_2m_max[0]);
   const low = displayTemp(weatherData.daily.temperature_2m_min[0]);
+
+  // Observation time from the location-local current.time. A date-time ISO
+  // string without a zone offset is read as local time, so this lines up with
+  // the location's own clock when the browser shares its time zone.
+  const observationTime = new Date(current.time);
+  const isStale = Date.now() - observationTime.getTime() > 30 * 60 * 1000;
 
   return (
     <div className="min-h-screen relative overflow-x-hidden">
@@ -333,7 +416,7 @@ const formatPrecip = (mm: number): string => {
                   </button>
                 ))}
               </div>
-              <div className="segmented-control" role="group" aria-label="Language">
+              <div className="segmented-control" role="group" aria-label={t.header.language}>
                 {(['en', 'zh'] as const).map((l) => (
                   <button
                     key={l}
@@ -353,13 +436,23 @@ const formatPrecip = (mm: number): string => {
                 </svg>
               </button>
               {copiedAt && <span className="text-green-400 text-xs whitespace-nowrap">{t.share.copied}</span>}
-              <button onClick={handleRefresh} className="glass-btn w-[44px] h-[44px] flex items-center justify-center" disabled={refreshing} aria-label="Refresh">
+              <button onClick={handleRefresh} className="glass-btn w-[44px] h-[44px] flex items-center justify-center" disabled={refreshing} aria-label={t.footer.refresh}>
                 {refreshing ? <span className="animate-spin">⟳</span> : '⟳'}
               </button>
             </div>
           </header>
 
           <main>
+            {updateAvailable && (
+              <div className="mb-6 rounded-xl bg-amber-500/20 border border-amber-400/50 px-4 py-3 text-white text-sm flex items-center justify-between gap-3 animate-fade-in">
+                <span className="flex-1">
+                  {lang === 'zh' ? '有新版本，点击重新加载' : 'New version available — click to reload.'}
+                </span>
+                <button onClick={installUpdate} className="glass-btn px-3 py-1 text-sm font-medium">
+                  {lang === 'zh' ? '重新加载' : 'Reload'}
+                </button>
+              </div>
+            )}
             {locationError && (
               <div role="alert" className="mb-6 rounded-3xl bg-red-500/20 px-4 py-3 text-white text-sm flex items-center gap-3">
                 <span className="flex-1 text-center">{locationError}</span>
@@ -409,6 +502,15 @@ const formatPrecip = (mm: number): string => {
                       <span>{low}°{temperatureSymbol}</span>
                       <span>{high}°{temperatureSymbol}</span>
                     </div>
+                    <div className="text-white/50 text-sm mt-2 flex items-center gap-1.5 sm:mt-1">
+                      <span>{t.currentWeather.lastUpdated}:</span>
+                      <span className="text-white/70">{formatApiTime(current.time)}</span>
+                      {isStale && (
+                        <span className="text-yellow-400 text-xs sm:text-sm" aria-label={t.errors.staleData}>
+                          {t.errors.staleData}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -457,8 +559,8 @@ const formatPrecip = (mm: number): string => {
                     value={formatApiTime(weatherData.daily.sunrise[0])}
                     unit=""
                     sub={`${t.sunset} ${formatApiTime(weatherData.daily.sunset[0])}`}
-                    valueClassName="text-white"
                     subLarge
+                    valueClassName="text-white"
                   />
                 </div>
 
@@ -526,11 +628,11 @@ interface BentoTileProps {
   wide?: boolean;
   arrowDeg?: number;
   subClassName?: string;
-  valueClassName?: string;
   subLarge?: boolean;
+  valueClassName?: string;
 }
 
-const BentoTile = ({ label, value, unit, sub, wide, arrowDeg, subClassName, valueClassName, subLarge }: BentoTileProps) => {
+const BentoTile = ({ label, value, unit, sub, wide, arrowDeg, subClassName, subLarge, valueClassName }: BentoTileProps) => {
   const base = 'glass-card p-5 sm:p-6 animate-fade-in';
   const wideCls = wide ? 'sm:col-span-2 lg:col-span-2' : '';
   return (
@@ -548,7 +650,9 @@ const BentoTile = ({ label, value, unit, sub, wide, arrowDeg, subClassName, valu
           </div>
         )}
       </div>
-      <div className={subLarge ? 'text-white/90 text-2xl sm:text-3xl font-light mt-2 leading-none' : `text-white/40 text-xs mt-1.5 leading-snug ${subClassName ?? ''}`}>
+      <div className={subLarge
+        ? `text-2xl sm:text-3xl font-light leading-none text-white mt-1.5 ${subClassName ?? ''}`
+        : `text-white/40 text-xs mt-1.5 leading-snug ${subClassName ?? ''}`}>
         {sub}
       </div>
     </div>

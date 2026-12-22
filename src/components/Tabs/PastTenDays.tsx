@@ -4,7 +4,10 @@ import { getPastDaysData } from '../../services/weatherService';
 import { WeatherIcon } from '../WeatherIcon';
 import { getWeatherDescription } from '../../services/weatherService';
 import { formatCalendarDate, parseCalendarDate } from '../../utils/calendar';
+import { smoothPath, rangeBar, useChartSvgHeight } from '../../utils/chart';
+import { convertTemp, unitSymbol } from '../../utils/units';
 import type { Language } from '../../i18n/translations';
+import { translations } from '../../i18n/translations';
 
 interface PastTenDaysProps {
   lat: number;
@@ -20,13 +23,11 @@ interface PastTenDaysProps {
     loading: string;
     empty: string;
     error: string;
+    common: {
+      dismiss: string;
+    };
   };
 }
-
-const convertTemp = (c: number, unit: 'celsius' | 'fahrenheit') =>
-  unit === 'fahrenheit' ? c * 9 / 5 + 32 : c;
-
-const unitSymbol = (unit: 'celsius' | 'fahrenheit') => (unit === 'fahrenheit' ? 'F' : 'C');
 
 // Module-level cache per lat/lon so tab switches don't refetch the same location.
 const pastCache = new Map<string, { data: PastDaysResponse; ts: number }>();
@@ -42,28 +43,29 @@ const cachedPast = (key: string): PastDaysResponse | null => {
   return entry.data;
 };
 
-// Catmull-Rom spline through evenly spaced points.
-const smoothPath = (points: { x: number; y: number }[]): string => {
-  const getPoint = (i: number) => points[Math.max(0, Math.min(points.length - 1, i))];
-  let path = `M ${points[0].x} ${points[0].y}`;
-  for (let i = 0; i < points.length - 1; i++) {
-    const p0 = getPoint(i - 1);
-    const p1 = getPoint(i);
-    const p2 = getPoint(i + 1);
-    const p3 = getPoint(i + 2);
-    path += ` C ${p1.x + (p2.x - p0.x) / 6} ${p1.y + (p2.y - p0.y) / 6} ${p2.x - (p3.x - p1.x) / 6} ${p2.y - (p3.y - p1.y) / 6} ${p2.x} ${p2.y}`;
-  }
-  return path;
-};
-
 interface TrendPoint {
   date: string;
   maxTemp: number;
   minTemp: number;
 }
 
-const TrendChart = ({ points, symbol }: { points: TrendPoint[]; symbol: string }) => {
+const TrendChart = ({
+  points,
+  symbol,
+  lang,
+}: {
+  points: TrendPoint[];
+  symbol: string;
+  lang: Language;
+}) => {
   const n = points.length;
+
+  // Measure the container so the SVG keeps its logical aspect ratio (no
+  // preserveAspectRatio="none" distortion) at any width. Called unconditionally
+  // so hook order stays stable even when we return null below.
+  const trendRef = useRef<HTMLDivElement | null>(null);
+  const svgHeight = useChartSvgHeight(trendRef, 520, 150);
+
   if (n === 0) return null;
 
   const chartWidth = 520;
@@ -89,16 +91,28 @@ const TrendChart = ({ points, symbol }: { points: TrendPoint[]; symbol: string }
   const minPts = points.map((p, i) => ({ x: getX(i), y: getY(p.minTemp) }));
   const midY = (plotBottom + paddingTop) / 2;
 
+  // Chart summary for the aria-label (min / max / avg, localized).
+  const avgTemp =
+    allTemps.length > 0
+      ? Math.round(allTemps.reduce((a, b) => a + b, 0) / allTemps.length)
+      : 0;
+  const tChart = translations[lang].charts;
+  const summary = tChart.summary
+    .replace('{min}', Math.round(minTemp).toString())
+    .replace('{max}', Math.round(maxTemp).toString())
+    .replace('{avg}', avgTemp.toString())
+    .replace('{unit}', symbol);
+  const chartAriaLabel = `${translations[lang].past10.title}. ${summary}`;
+
   return (
-    <div className="mb-6">
+    <div className="mb-6" ref={trendRef}>
       <svg
         width="100%"
-        height={chartHeight}
+        height={svgHeight}
         viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-        preserveAspectRatio="none"
         className="w-full"
         role="img"
-        aria-label="Temperature trend"
+        aria-label={chartAriaLabel}
       >
         <defs>
           <linearGradient id="trendRangeGrad" x1="0" y1="0" x2="0" y2="1">
@@ -236,11 +250,21 @@ export const PastTenDays = ({ lat, lon, unit, lang, activeTab, t }: PastTenDaysP
   if (activeTab !== 'past10') return null;
 
   const symbol = unitSymbol(unit);
+  // Precipitation comes in mm from the API; show inches in imperial mode.
+  const formatPrecip = (mm: number) => {
+    const value = unit === 'fahrenheit' ? mm / 25.4 : mm;
+    return value < 10 ? value.toFixed(1) : Math.round(value).toString();
+  };
+  const precipUnit = unit === 'fahrenheit' ? (lang === 'zh' ? '英寸' : 'in') : t.precip;
+
   const entries = data
     ? data.daily.time.map((date, index) => ({
         date,
-        maxTemp: convertTemp(data.daily.temperature_2m_max[index], unit),
-        minTemp: convertTemp(data.daily.temperature_2m_min[index], unit),
+        // Archive forecast temperatures are always present (number), so the
+        // converted value is a number at runtime even though the shared helper
+        // accepts null for export safety.
+        maxTemp: convertTemp(data.daily.temperature_2m_max[index], unit) as number,
+        minTemp: convertTemp(data.daily.temperature_2m_min[index], unit) as number,
         precipitation: data.daily.precipitation_sum[index],
         weatherCode: data.daily.weather_code[index],
       }))
@@ -257,25 +281,13 @@ export const PastTenDays = ({ lat, lon, unit, lang, activeTab, t }: PastTenDaysP
   }
   const pastMin = allPastTemps.length ? Math.min(...allPastTemps) : 0;
   const pastMax = allPastTemps.length ? Math.max(...allPastTemps) : 0;
-  const pastSpan = pastMax - pastMin || 1;
-
-  const rangeBar = (minTemp: number, maxTemp: number) => {
-    let start = ((minTemp - pastMin) / pastSpan) * 100;
-    let end = ((maxTemp - pastMin) / pastSpan) * 100;
-    start = Math.min(Math.max(start, 0), 100);
-    end = Math.min(Math.max(end, 0), 100);
-    if (end < start) end = start;
-    let width = end - start;
-    // Clamp so marginLeft + width never exceeds 100%.
-    if (start + width > 100) width = 100 - start;
-    if (width < 0) width = 0;
-    return { start, width };
-  };
 
   const trendPoints: TrendPoint[] = [...pastRows];
   if (todayEntry) trendPoints.push(todayEntry);
 
-  const todayBar = todayEntry ? rangeBar(todayEntry.minTemp, todayEntry.maxTemp) : null;
+  const todayBar = todayEntry
+    ? rangeBar(todayEntry.minTemp, todayEntry.maxTemp, pastMin, pastMax)
+    : null;
 
   if (error && !errorDismissed) {
     return (
@@ -283,7 +295,7 @@ export const PastTenDays = ({ lat, lon, unit, lang, activeTab, t }: PastTenDaysP
         <span className="flex-1 text-center">{error}</span>
         <button
           onClick={() => setErrorDismissed(true)}
-          aria-label="Dismiss"
+          aria-label={t.common.dismiss}
           className="glass-btn w-[44px] h-[44px] flex items-center justify-center shrink-0"
         >
           <span aria-hidden="true" className="text-white text-xl leading-none">×</span>
@@ -305,11 +317,11 @@ export const PastTenDays = ({ lat, lon, unit, lang, activeTab, t }: PastTenDaysP
     <div className="glass-card p-6 sm:p-8 animate-fade-in">
       <h3 className="text-white text-2xl font-semibold mb-6">{t.title}</h3>
 
-      <TrendChart points={trendPoints} symbol={symbol} />
+      <TrendChart points={trendPoints} symbol={symbol} lang={lang} />
 
       <div className="space-y-2">
         {pastRows.map((day, index) => {
-          const { start, width } = rangeBar(day.minTemp, day.maxTemp);
+          const { start, width } = rangeBar(day.minTemp, day.maxTemp, pastMin, pastMax);
           return (
             <div
               key={index}
@@ -331,7 +343,7 @@ export const PastTenDays = ({ lat, lon, unit, lang, activeTab, t }: PastTenDaysP
                 {day.precipitation > 0 ? (
                   <div className="text-blue-200 text-xs sm:text-sm flex items-center gap-1">
                     <span className="text-current" aria-hidden="true">•</span>
-                    <span>{day.precipitation.toFixed(1)} {t.precip}</span>
+                    <span>{formatPrecip(day.precipitation)} {precipUnit}</span>
                   </div>
                 ) : (
                   <span className="hidden sm:block" aria-hidden="true" />
@@ -373,7 +385,7 @@ export const PastTenDays = ({ lat, lon, unit, lang, activeTab, t }: PastTenDaysP
               {todayEntry.precipitation > 0 ? (
                 <div className="text-blue-200 text-xs sm:text-sm flex items-center gap-1">
                   <span className="text-current" aria-hidden="true">•</span>
-                  <span>{todayEntry.precipitation.toFixed(1)} {t.precip}</span>
+                  <span>{formatPrecip(todayEntry.precipitation)} {precipUnit}</span>
                 </div>
               ) : (
                 <span className="hidden sm:block" aria-hidden="true" />

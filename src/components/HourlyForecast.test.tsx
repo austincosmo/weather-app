@@ -92,4 +92,32 @@ describe('HourlyForecast', () => {
     const text = container.textContent ?? '';
     expect(text).toContain('°C');
   });
+
+  // Item 1: Fahrenheit temperature markers/text must be positioned on converted
+  // (F) coordinates, not raw Celsius values.
+  it('positions Fahrenheit temperature labels on converted coordinates', () => {
+    const data = makeWeatherData({
+      hourly: {
+        ...makeWeatherData().hourly,
+        temperature_2m: makeWeatherData().hourly.temperature_2m.map((_, i) => 10 + i), // 10..33 C
+      },
+    });
+    const { container } = render(
+      <HourlyForecast data={data} t="Hourly Forecast" temperatureUnit="fahrenheit" lang="en" />,
+    );
+    const svg = container.querySelector('svg');
+    expect(svg).not.toBeNull();
+
+    // Point circles are r="4"; min/max markers are r="6". Match each temperature
+    // label to its dot by render order and assert the label sits 12px above its dot,
+    // which only holds when both use the same (converted F) coordinate scale.
+    const pointCircles = Array.from(svg!.querySelectorAll('circle')).filter((c) => c.getAttribute('r') === '4');
+    const tempLabels = Array.from(svg!.querySelectorAll('.temp-label'));
+    expect(tempLabels.length).toBe(pointCircles.length);
+    for (let i = 0; i < tempLabels.length; i++) {
+      const cy = Number(pointCircles[i].getAttribute('cy'));
+      const y = Number(tempLabels[i].getAttribute('y'));
+      expect(y).toBeCloseTo(cy - 12, 0.1);
+    }
+  });
 });

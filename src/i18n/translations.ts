@@ -5,6 +5,7 @@ export interface Translations {
     title: string;
     subtitle: string;
     temperatureUnit: string;
+    language: string;
   };
   search: {
     placeholder: string;
@@ -32,6 +33,10 @@ export interface Translations {
     temperatureChart: string;
     minTemp: string;
     maxTemp: string;
+    avgTemp: string;
+  };
+  charts: {
+    summary: string;
   };
   tabs: {
     tabGroup: string;
@@ -47,6 +52,9 @@ export interface Translations {
     loading: string;
     empty: string;
     error: string;
+    common: {
+      dismiss: string;
+    };
   };
   history: {
     title: string;
@@ -63,10 +71,14 @@ export interface Translations {
     loading: string;
     errorFetch: string;
     coverage: string;
+    common: {
+      dismiss: string;
+    };
     errors: {
       invalidRange: string;
       futureEnd: string;
       startTooEarly: string;
+      retry: string;
     };
     summary: {
       title: string;
@@ -117,6 +129,7 @@ export interface Translations {
     fetchFailed: string;
     noData: string;
     retry: string;
+    staleData: string;
   };
   loading: {
     title: string;
@@ -156,6 +169,7 @@ export const translations: Record<Language, Translations> = {
       title: 'Weather Forecast',
       subtitle: 'Powered by Open-Meteo API',
       temperatureUnit: 'Temperature unit',
+      language: 'Language',
     },
     search: {
       placeholder: 'Search a city…',
@@ -183,12 +197,16 @@ export const translations: Record<Language, Translations> = {
       temperatureChart: 'Temperature Chart',
       minTemp: 'Min',
       maxTemp: 'Max',
+      avgTemp: 'Avg',
     },
     tabs: {
       tabGroup: 'Tabs',
       forecast: 'Forecast',
       past10Days: 'Past 10 Days',
       history: 'History',
+    },
+    charts: {
+      summary: 'Min {min}°, max {max}°, avg {avg}° {unit}.',
     },
     past10: {
       title: 'Past 10 Days',
@@ -198,6 +216,9 @@ export const translations: Record<Language, Translations> = {
       loading: 'Loading past data…',
       empty: 'No past data available',
       error: 'Failed to load past data. Please try again.',
+      common: {
+        dismiss: 'Dismiss',
+      },
     },
     history: {
       title: 'History',
@@ -214,10 +235,14 @@ export const translations: Record<Language, Translations> = {
       loading: 'Loading history data…',
       errorFetch: 'Failed to load history data. Please try again.',
       coverage: 'Data for {covered} of {total} days',
+      common: {
+        dismiss: 'Dismiss',
+      },
       errors: {
         invalidRange: 'Start date must be before or equal to end date.',
         futureEnd: 'End date cannot be in the future.',
         startTooEarly: 'Start date must be on or after 1940-01-01.',
+        retry: 'Try Again',
       },
       summary: {
         title: 'History Summary',
@@ -268,6 +293,7 @@ export const translations: Record<Language, Translations> = {
       fetchFailed: 'Failed to fetch weather data. Please try again.',
       noData: 'No weather data available',
       retry: 'Try Again',
+      staleData: 'Stale data',
     },
     loading: {
       title: 'Loading Weather Data',
@@ -305,6 +331,7 @@ export const translations: Record<Language, Translations> = {
       title: '天气预报',
       subtitle: '由 Open-Meteo API 提供支持',
       temperatureUnit: '温度单位',
+      language: '语言',
     },
     search: {
       placeholder: '搜索城市…',
@@ -332,12 +359,16 @@ export const translations: Record<Language, Translations> = {
       temperatureChart: '温度图表',
       minTemp: '最低',
       maxTemp: '最高',
+      avgTemp: '平均',
     },
     tabs: {
       tabGroup: '标签页',
       forecast: '预报',
       past10Days: '过去10天',
       history: '历史',
+    },
+    charts: {
+      summary: '最低 {min}°，最高 {max}°，平均 {avg}° {unit}。',
     },
     past10: {
       title: '过去10天',
@@ -347,6 +378,9 @@ export const translations: Record<Language, Translations> = {
       loading: '正在加载过去数据…',
       empty: '暂无过去数据',
       error: '加载过去数据失败，请重试。',
+      common: {
+        dismiss: '关闭',
+      },
     },
     history: {
       title: '历史数据',
@@ -363,10 +397,14 @@ export const translations: Record<Language, Translations> = {
       loading: '正在加载历史数据…',
       errorFetch: '加载历史数据失败，请重试。',
       coverage: '共 {total} 天，{covered} 天有数据',
+      common: {
+        dismiss: '关闭',
+      },
       errors: {
         invalidRange: '开始日期必须早于或等于结束日期。',
         futureEnd: '结束日期不能是未来日期。',
         startTooEarly: '开始日期必须在 1940-01-01 或之后。',
+        retry: '重试',
       },
       summary: {
         title: '历史摘要',
@@ -417,6 +455,7 @@ export const translations: Record<Language, Translations> = {
       fetchFailed: '获取天气数据失败。请重试。',
       noData: '无可用天气数据',
       retry: '重试',
+      staleData: '数据已过时',
     },
     loading: {
       title: '加载天气数据',

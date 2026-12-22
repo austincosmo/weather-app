@@ -1,6 +1,10 @@
 import type { ArchiveDay } from '../../services/weatherService';
 import { parseCalendarDate } from '../../utils/calendar';
+import { smoothPath, segments, useChartSvgHeight } from '../../utils/chart';
+import { convertTemp, unitSymbol } from '../../utils/units';
+import { translations } from '../../i18n/translations';
 import type { Language } from '../../i18n/translations';
+import { useRef } from 'react';
 
 export type ChartMode = 'daily' | 'monthly';
 
@@ -12,45 +16,15 @@ interface HistoryChartProps {
   showRh: boolean;
 }
 
-const convertTemp = (c: number, unit: 'celsius' | 'fahrenheit') =>
-  unit === 'fahrenheit' ? c * 9 / 5 + 32 : c;
-
-// Catmull-Rom spline through evenly spaced points.
-const smoothPath = (points: { x: number; y: number }[]): string => {
-  const getPoint = (i: number) => points[Math.max(0, Math.min(points.length - 1, i))];
-  let path = `M ${points[0].x} ${points[0].y}`;
-  for (let i = 0; i < points.length - 1; i++) {
-    const p0 = getPoint(i - 1);
-    const p1 = getPoint(i);
-    const p2 = getPoint(i + 1);
-    const p3 = getPoint(i + 2);
-    path += ` C ${p1.x + (p2.x - p0.x) / 6} ${p1.y + (p2.y - p0.y) / 6} ${p2.x - (p3.x - p1.x) / 6} ${p2.y - (p3.y - p1.y) / 6} ${p2.x} ${p2.y}`;
-  }
-  return path;
-};
-
-// Contiguous runs of indices where the value extractor is non-null. Nulls break
-// the line/band into segments (gaps) instead of plotting 0.
-const segments = (
-  n: number,
-  valueOf: (i: number) => number | null
-): number[][] => {
-  const runs: number[][] = [];
-  let cur: number[] = [];
-  for (let i = 0; i < n; i++) {
-    if (valueOf(i) !== null) {
-      cur.push(i);
-    } else {
-      if (cur.length) runs.push(cur);
-      cur = [];
-    }
-  }
-  if (cur.length) runs.push(cur);
-  return runs;
-};
-
 export const HistoryChart = ({ points, unit, lang, mode, showRh }: HistoryChartProps) => {
   const n = points.length;
+
+  // Measure the container so the SVG keeps its logical aspect ratio (no
+  // preserveAspectRatio="none" distortion) at any width. Called unconditionally
+  // so hook order stays stable even when we return null below.
+  const chartRef = useRef<HTMLDivElement | null>(null);
+  const svgHeight = useChartSvgHeight(chartRef, 680, 300);
+
   if (n === 0) return null;
 
   // If no temperature data is available at all (entirely unavailable range),
@@ -81,9 +55,16 @@ export const HistoryChart = ({ points, unit, lang, mode, showRh }: HistoryChartP
     paddingLeft + index * ((chartWidth - paddingLeft - paddingRight) / Math.max(n - 1, 1));
   const getY = (celsius: number) => plotBottom - ((celsius - tMin) / (tMax - tMin)) * plotHeight;
   const getRhY = (rh: number) => plotBottom - (rh / 100) * plotHeight;
-  const symbol = unit === 'fahrenheit' ? 'F' : 'C';
+  const symbol = unitSymbol(unit);
 
-  const tempAxisValues = [tempMin, (tempMin + tempMax) / 2, tempMax].map((v) => Math.round(convertTemp(v, unit))) as unknown as readonly number[];
+  const tempAxisValues = [tempMin, (tempMin + tempMax) / 2, tempMax].map((v) =>
+    Math.round(convertTemp(v, unit) as number)
+  );
+
+  const validMeans = points.map((p) => p.tempMean).filter((v): v is number => v !== null);
+  const avgMean = validMeans.length
+    ? Math.round(convertTemp(validMeans.reduce((a, b) => a + b, 0) / validMeans.length, unit)!)
+    : 0;
 
   const maxPts = points.map((p, i) => ({ x: getX(i), y: getY(p.tempMax ?? 0), valid: p.tempMax !== null, i }));
   const minPts = points.map((p, i) => ({ x: getX(i), y: getY(p.tempMin ?? 0), valid: p.tempMin !== null, i }));
@@ -125,6 +106,15 @@ export const HistoryChart = ({ points, unit, lang, mode, showRh }: HistoryChartP
       : date.toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-US', { month: 'short', day: 'numeric' });
   };
 
+  // Chart summary for the aria-label (min / max / avg, localized).
+  const tChart = translations[lang].charts;
+  const summary = tChart.summary
+    .replace('{min}', Math.round(convertTemp(tempMin, unit)!).toString())
+    .replace('{max}', Math.round(convertTemp(tempMax, unit)!).toString())
+    .replace('{avg}', avgMean.toString())
+    .replace('{unit}', symbol);
+  const chartAriaLabel = `${translations[lang].history.title}. ${summary}`;
+
   // Draw a smoothed line over a contiguous segment of valid points.
   const segmentLine = (seg: number[], pts: { x: number; y: number; valid: boolean; i: number }[], stroke: string) => {
     if (seg.length === 0) return null;
@@ -154,15 +144,14 @@ export const HistoryChart = ({ points, unit, lang, mode, showRh }: HistoryChartP
   };
 
   return (
-    <div className="mb-6">
+    <div className="mb-6" ref={chartRef}>
       <svg
         width="100%"
-        height={chartHeight}
+        height={svgHeight}
         viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-        preserveAspectRatio="none"
         className="w-full"
         role="img"
-        aria-label="History temperature chart"
+        aria-label={chartAriaLabel}
       >
         <defs>
           <linearGradient id="historyRangeGrad" x1="0" y1="0" x2="1" y2="0">

@@ -35,7 +35,6 @@ export const WeatherIcon = ({ code, isDay, size = 48, className }: WeatherIconPr
   const moonGradId = `moonGrad-${id}`;
   const cloudGradId = `cloudGrad-${id}`;
   const rainGradId = `rainGrad-${id}`;
-  const glowId = `glow-${id}`;
   const moonMaskId = `moonMask-${id}`;
 
   return (
@@ -64,19 +63,12 @@ export const WeatherIcon = ({ code, isDay, size = 48, className }: WeatherIconPr
           <stop offset="0%" stopColor="#60a5fa" stopOpacity="0" />
           <stop offset="100%" stopColor="#60a5fa" stopOpacity="0.6" />
         </linearGradient>
-        <filter id={glowId} x="-20%" y="-20%" width="140%" height="140%">
-          <feGaussianBlur stdDeviation="3" result="blur" />
-          <feMerge>
-            <feMergeNode in="blur" />
-            <feMergeNode in="SourceGraphic" />
-          </feMerge>
-        </filter>
       </defs>
 
       {/* CLEAR DAY: sun with rotating rays */}
       {condition === 'clear' && !night && (
         <g>
-          <circle cx="50" cy="35" r="14" fill={`url(#${sunGradId})`} filter={`url(#${glowId})`} />
+          <circle cx="50" cy="35" r="14" fill={`url(#${sunGradId})`} />
           <g style={{ transformOrigin: '50px 35px' }}>
             <animateTransform
               attributeName="transform"
@@ -107,7 +99,7 @@ export const WeatherIcon = ({ code, isDay, size = 48, className }: WeatherIconPr
             <rect x="0" y="0" width="100" height="100" fill="white" />
             <circle cx="58" cy="34" r="17" fill="black" />
           </mask>
-          <circle cx="46" cy="42" r="20" fill={`url(#${moonGradId})`} filter={`url(#${glowId})`} mask={`url(#${moonMaskId})`} />
+          <circle cx="46" cy="42" r="20" fill={`url(#${moonGradId})`} mask={`url(#${moonMaskId})`} />
           <circle cx="74" cy="24" r="2.2" fill="white" opacity={0.9} />
           <circle cx="82" cy="40" r="1.5" fill="white" opacity={0.7} />
         </g>
@@ -117,7 +109,7 @@ export const WeatherIcon = ({ code, isDay, size = 48, className }: WeatherIconPr
       {condition === 'cloudy' && (
         <g>
           {code <= 2 && !night && (
-            <circle cx="70" cy="30" r="10" fill={`url(#${sunGradId})`} filter={`url(#${glowId})`} />
+            <circle cx="70" cy="30" r="10" fill={`url(#${sunGradId})`} />
           )}
           {code <= 2 && night && (
             <circle cx="70" cy="30" r="10" fill={`url(#${moonGradId})`} />
@@ -246,7 +238,6 @@ export const WeatherIcon = ({ code, isDay, size = 48, className }: WeatherIconPr
           <path
             d="M 50 30 L 44 46 L 50 46 L 46 70 L 52 58 L 50 58 Z"
             fill="#fbbf24"
-            filter={`url(#${glowId})`}
           >
             {animate && (
               <animate

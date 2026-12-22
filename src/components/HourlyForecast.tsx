@@ -1,8 +1,10 @@
 import type { WeatherData } from '../services/weatherService';
 import { WeatherIcon } from './WeatherIcon';
-import { convertTemp } from '../services/weatherService';
+import { convertTemp } from '../utils/units';
 import type { Translations, Language } from '../i18n/translations';
 import { translations } from '../i18n/translations';
+import { useRef } from 'react';
+import { useChartSvgHeight } from '../utils/chart';
 
 interface HourlyForecastProps {
   data: WeatherData;
@@ -88,6 +90,22 @@ export const HourlyForecast = ({ data, t, temperatureUnit, lang }: HourlyForecas
   // Area path (fill under the curve)
   const areaPath = chartPath + ` L ${getX(23)} ${paddingTop + usableHeight} L ${getX(0)} ${paddingTop + usableHeight} Z`;
 
+  const tChart = translations[lang].forecast;
+
+  // Chart summary for the aria-label (min / max / avg, localized).
+  const avgTemp =
+    temps.length > 0 ? Math.round(temps.reduce((a, b) => a + b, 0) / temps.length) : 0;
+  const chartAriaLabel = `${tChart.temperatureChart}. ${tChart.minTemp} ${minTemp}°, ${tChart.maxTemp} ${maxTemp}°, ${tChart.avgTemp} ${avgTemp}°.`;
+
+  // Measure the container so the SVG keeps its logical aspect ratio (no
+  // preserveAspectRatio="none" distortion) at any width.
+  const chartRef = useRef<HTMLDivElement | null>(null);
+  const svgHeight = useChartSvgHeight(
+    chartRef,
+    chartWidth + paddingLeft + paddingRight,
+    chartHeight
+  );
+
   // Min/Max labels
   const minIndex = temps.indexOf(minTemp);
   const maxIndex = temps.indexOf(maxTemp);
@@ -103,22 +121,19 @@ export const HourlyForecast = ({ data, t, temperatureUnit, lang }: HourlyForecas
     { y: paddingTop + usableHeight + 4, value: Math.round(minTemp), baseline: 'alphabetic' as const },
   ];
 
-  const tChart = translations[lang].forecast;
-
   return (
     <div className="glass-card p-6 mb-6 animate-fade-in stagger-4">
       <h3 className="text-white text-2xl font-semibold mb-6">{t}</h3>
 
       {/* Temperature Chart */}
-      <div className="mb-6">
+      <div className="mb-6" ref={chartRef}>
         <svg
           width="100%"
-          height={chartHeight}
+          height={svgHeight}
           viewBox={`0 0 ${chartWidth + paddingLeft + paddingRight} ${chartHeight}`}
-          preserveAspectRatio="none"
           className="w-full"
           role="img"
-          aria-label={tChart.temperatureChart}
+          aria-label={chartAriaLabel}
         >
           <defs>
             <linearGradient id="tempGradient" x1="0" y1="0" x2="0" y2="1">
@@ -196,7 +211,6 @@ export const HourlyForecast = ({ data, t, temperatureUnit, lang }: HourlyForecas
             strokeWidth="2.5"
             strokeLinecap="round"
             strokeLinejoin="round"
-            filter="drop-shadow(0 0 4px #fbbf2480)"
           />
 
           {/* Temperature points */}
@@ -205,16 +219,15 @@ export const HourlyForecast = ({ data, t, temperatureUnit, lang }: HourlyForecas
               <g key={index}>
                 <circle
                   cx={getX(index)}
-                  cy={getY(hour.temperature)}
+                  cy={getY(temps[index])}
                   r={4}
                   fill="#fbbf24"
                   stroke="white"
                   strokeWidth={2}
-                  filter="drop-shadow(0 0 4px #fbbf24)"
                 />
                 <text
                   x={getX(index)}
-                  y={getY(hour.temperature) - 12}
+                  y={getY(temps[index]) - 12}
                   textAnchor="middle"
                   dominantBaseline="alphabetic"
                   fontSize="11"

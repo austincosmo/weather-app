@@ -192,3 +192,9 @@
   .animate-fade-in { animation: none; opacity: 1; }
   .animate-spin { animation: none; }
 }
+
+/* Reduce the cost of the grain/noise and blur overlays on small screens. */
+@media (max-width: 640px) {
+  .grain { opacity: 0.015; }
+  .blob { filter: blur(40px); opacity: 0.45; }
+}

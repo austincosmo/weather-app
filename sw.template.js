@@ -1,182 +1,166 @@
 // Service Worker for Weather App PWA
-// Network-first for HTML/navigation, cache-first for hashed assets
+//
+// Cache layout:
+//   STATIC_CACHE_NAME  - versioned (per build), app shell + hashed assets.
+//   PHOTO_CACHE_NAME   - stable (NOT per-build) cache for /cities/*.jpg photos,
+//                        so deploys don't re-download the ~3.8 MB photo set.
+//   RUNTIME_CACHE_NAME - same-origin runtime cache, capped at RUNTIME_MAX_ENTRIES
+//                        entries and pruning the oldest on insert.
+//
+// /city-photo responses are intentionally never cached (the edge cache handles
+// them). Cross-origin requests (weather/geocoding APIs) are network-only.
+//
 // __BUILD_ID__ is replaced by a unique build id on every production build
-// (see vite.config.ts) so cache names change byte-wise on every deploy.
+// (see vite.config.ts) so the static cache name changes byte-wise on deploy.
 
-const CACHE_NAME = 'weather-app-__BUILD_ID__';
-const STATIC_CACHE_NAME = 'weather-app-static-__BUILD_ID__';
+const BUILD_ID = '__BUILD_ID__';
+const STATIC_CACHE_NAME = `weather-app-static-${BUILD_ID}`;
+const PHOTO_CACHE_NAME = 'weather-app-photos';
+const RUNTIME_CACHE_NAME = 'weather-app-runtime';
+const RUNTIME_MAX_ENTRIES = 60;
 
-// Assets to cache on install.
-// NOTE: '/' and '/index.html' are intentionally NOT precached here.
-// HTML stays network-first and is cached at runtime after a first online
-// visit, so returning visitors never get pinned to a stale HTML version.
-const STATIC_ASSETS = [
-  '/manifest.webmanifest',
-  '/icon-192.svg',
-  '/icon-512.svg',
-];
+// Assets to precache on install (app shell). Populated by the build plugin with
+// /index.html plus the hashed entry JS/CSS so the app works offline after a
+// fresh install.
+const STATIC_ASSETS = __STATIC_ASSETS__;
 
-// Install event - cache static assets
+// Prune the oldest entries so a runtime cache never exceeds maxEntries.
+async function pruneCache(cacheName, maxEntries) {
+  const cache = await caches.open(cacheName);
+  const keys = await cache.keys();
+  if (keys.length > maxEntries) {
+    await Promise.all(
+      keys.slice(0, keys.length - maxEntries).map((key) => cache.delete(key))
+    );
+  }
+}
+
+async function cachePut(cacheName, request, response) {
+  const cache = await caches.open(cacheName);
+  await cache.put(request, response.clone());
+  if (cacheName === RUNTIME_CACHE_NAME) await pruneCache(cacheName, RUNTIME_MAX_ENTRIES);
+}
+
+// Install event - precache the app shell and take control immediately.
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(STATIC_CACHE_NAME).then((cache) => {
-      return cache.addAll(STATIC_ASSETS);
-    }).then(() => self.skipWaiting())
+    caches.open(STATIC_CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)).then(() => self.skipWaiting())
   );
 });
 
-// Activate event - clean up old caches and take control of clients
+// Activate event - remove obsolete caches and take control of clients.
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames
-          .filter((name) => name !== CACHE_NAME && name !== STATIC_CACHE_NAME)
+          .filter(
+            (name) =>
+              name !== STATIC_CACHE_NAME && name !== PHOTO_CACHE_NAME && name !== RUNTIME_CACHE_NAME
+          )
           .map((name) => caches.delete(name))
       );
     }).then(() => self.clients.claim())
   );
 });
 
-// Fetch event - implement caching strategies
+// Let the page ask the waiting worker to activate now (e.g. from a "Reload"
+// button on the update banner) without losing in-progress input.
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
+});
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
+  const { origin, pathname } = url;
 
-  // Skip non-GET requests
-  if (request.method !== 'GET') {
+  // Skip non-GET and cross-origin requests.
+  if (request.method !== 'GET' || origin !== location.origin) return;
+
+  // City photos: stable cache-first, never versioned by build id.
+  if (pathname.startsWith('/cities/') && pathname.endsWith('.jpg')) {
+    event.respondWith(photoCacheFirst(request));
     return;
   }
 
-  // Skip cross-origin requests
-  if (url.origin !== location.origin) {
+  // City-photo proxy responses are never cached by the SW (edge cache handles it).
+  if (pathname === '/city-photo') return;
+
+  // Navigation / HTML: network-first, cached in the capped runtime cache so
+  // returning visitors (and offline) get the app shell.
+  if (request.mode === 'navigate' || (request.headers.get('accept') || '').includes('text/html')) {
+    event.respondWith(networkFirst(request, RUNTIME_CACHE_NAME));
     return;
   }
 
-  // Network-first for HTML/navigation requests
-  if (request.mode === 'navigate' ||
-      (request.headers.get('accept') && request.headers.get('accept').includes('text/html'))) {
-    event.respondWith(networkFirst(request));
-    return;
-  }
-
-  // Cache-first for static assets (JS, CSS, images, fonts, manifest, icons)
+  // Hashed static assets (JS, CSS, icons, manifest): cache-first in the
+  // versioned static cache.
   if (isStaticAsset(request)) {
-    event.respondWith(cacheFirst(request));
+    event.respondWith(cacheFirst(request, STATIC_CACHE_NAME));
     return;
   }
 
-  // Network-first for API requests (weather data, search)
-  if (isApiRequest(request)) {
-    event.respondWith(networkFirst(request));
-    return;
-  }
-
-  // Default: network-first
-  event.respondWith(networkFirst(request));
+  // Same-origin runtime: network-first, capped.
+  event.respondWith(networkFirst(request, RUNTIME_CACHE_NAME));
 });
 
-// Network-first strategy
-async function networkFirst(request) {
-  const cache = await caches.open(CACHE_NAME);
-
-  try {
-    const response = await fetch(request);
-
-    // Cache successful responses
-    if (response.ok) {
-      cache.put(request, response.clone());
-    }
-
-    return response;
-  } catch (error) {
-    // Fallback to cache
-    const cachedResponse = await cache.match(request);
-
-    if (cachedResponse) {
-      return cachedResponse;
-    }
-
-    // For navigation requests, return cached index.html (cached after a first
-    // online visit). Check both '/index.html' and '/' as appropriate.
-    if (request.mode === 'navigate') {
-      const indexResponse =
-        (await cache.match('/index.html')) || (await cache.match('/'));
-      if (indexResponse) {
-        return indexResponse;
-      }
-    }
-
-    // Return a basic offline response
-    return new Response('Offline', {
-      status: 503,
-      statusText: 'Service Unavailable',
-      headers: { 'Content-Type': 'text/plain' },
-    });
-  }
-}
-
-// Cache-first strategy
-async function cacheFirst(request) {
-  const cache = await caches.open(STATIC_CACHE_NAME);
-
-  const cachedResponse = await cache.match(request);
-
-  if (cachedResponse) {
-    // Return cached response immediately
-    // Optionally update cache in background
+// Cache-first for immutable versioned assets.
+async function cacheFirst(request, cacheName) {
+  const cache = await caches.open(cacheName);
+  const cached = await cache.match(request);
+  if (cached) {
     fetch(request).then((response) => {
-      if (response.ok) {
-        cache.put(request, response);
-      }
-    }).catch(() => {
-      // Ignore network errors for background update
-    });
-
-    return cachedResponse;
+      if (response.ok) cache.put(request, response);
+    }).catch(() => {});
+    return cached;
   }
-
-  // Not in cache, fetch from network
   try {
     const response = await fetch(request);
-
-    if (response.ok) {
-      cache.put(request, response.clone());
-    }
-
+    if (response.ok) await cachePut(cacheName, request, response);
     return response;
-  } catch (error) {
-    return new Response('Offline', {
-      status: 503,
-      statusText: 'Service Unavailable',
-      headers: { 'Content-Type': 'text/plain' },
-    });
+  } catch {
+    return new Response('Offline', { status: 503, statusText: 'Service Unavailable', headers: { 'Content-Type': 'text/plain' } });
   }
 }
 
-// Check if request is for a static asset
-function isStaticAsset(request) {
-  const url = new URL(request.url);
-  const pathname = url.pathname;
-
-  // Check for hashed assets (Vite adds hashes to filenames)
-  const hasHash = /\.[a-f0-9]{8,}\./.test(pathname);
-
-  // Check for common static asset extensions
-  const staticExtensions = /\.(js|css|png|jpg|jpeg|gif|webp|svg|ico|woff|woff2|ttf|eot|json|xml|txt)$/i;
-
-  // Check for manifest and icons
-  const isManifestOrIcon = pathname === '/manifest.webmanifest' ||
-                           pathname.startsWith('/icon-');
-
-  return hasHash || staticExtensions.test(pathname) || isManifestOrIcon;
+// Network-first with runtime cache cap. Used for HTML and same-origin runtime.
+async function networkFirst(request, cacheName) {
+  const cache = await caches.open(cacheName);
+  try {
+    const response = await fetch(request);
+    if (response.ok) await cachePut(cacheName, request, response);
+    return response;
+  } catch {
+    const cached = await cache.match(request);
+    if (cached) return cached;
+    if (request.mode === 'navigate') {
+      const index = await cache.match('/index.html');
+      if (index) return index;
+    }
+    return new Response('Offline', { status: 503, statusText: 'Service Unavailable', headers: { 'Content-Type': 'text/plain' } });
+  }
 }
 
-// Check if request is for an API
-function isApiRequest(request) {
-  const url = new URL(request.url);
+// Cache-first for the stable photo cache.
+async function photoCacheFirst(request) {
+  const cache = await caches.open(PHOTO_CACHE_NAME);
+  const cached = await cache.match(request);
+  if (cached) return cached;
+  try {
+    const response = await fetch(request);
+    if (response.ok) await cache.put(request, response.clone());
+    return response;
+  } catch {
+    return new Response('Offline', { status: 503, statusText: 'Service Unavailable', headers: { 'Content-Type': 'text/plain' } });
+  }
+}
 
-  // Open-Meteo API endpoints
-  return url.hostname.includes('open-meteo.com') ||
-         url.hostname.includes('nominatim.openstreetmap.org');
+// Check if request is for a static asset.
+function isStaticAsset(request) {
+  const pathname = new URL(request.url).pathname;
+  const hasHash = /\.[a-f0-9]{8,}\./.test(pathname);
+  const staticExtensions = /\.(js|css|png|jpg|jpeg|gif|webp|svg|ico|woff|woff2|ttf|eot|json|xml|txt)$/i;
+  const isManifestOrIcon = pathname === '/manifest.webmanifest' || pathname.startsWith('/icon-');
+  return hasHash || staticExtensions.test(pathname) || isManifestOrIcon;
 }

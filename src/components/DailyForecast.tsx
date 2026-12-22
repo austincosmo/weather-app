@@ -1,6 +1,8 @@
 import type { WeatherData } from '../services/weatherService';
 import { WeatherIcon } from './WeatherIcon';
-import { getWeatherDescription, convertTemp } from '../services/weatherService';
+import { getWeatherDescription } from '../services/weatherService';
+import { convertTemp } from '../utils/units';
+import { rangeBar } from '../utils/chart';
 import { parseCalendarDate, sameCalendarDate } from '../utils/calendar';
 import type { Translations, Language } from '../i18n/translations';
 
@@ -24,10 +26,15 @@ export const DailyForecast = ({ data, t, tDays, lang, temperatureUnit }: DailyFo
   const allTemps = [...daily.temperature_2m_max, ...daily.temperature_2m_min];
   const weekMin = Math.min(...allTemps);
   const weekMax = Math.max(...allTemps);
-  const weekSpan = weekMax - weekMin || 1;
 
   // Convert stored Celsius temperatures for display in the selected unit.
   const displayTemp = (c: number) => Math.round(convertTemp(c, temperatureUnit) as number);
+  const precipUnit = temperatureUnit === 'fahrenheit' ? 'in' : 'mm';
+  // Precipitation comes in mm from the API; show inches in imperial mode.
+  const formatPrecip = (mm: number) => {
+    const value = temperatureUnit === 'fahrenheit' ? mm / 25.4 : mm;
+    return value < 10 ? value.toFixed(1) : Math.round(value).toString();
+  };
 
   const forecast = daily.time.map((time, index) => ({
     date: time,
@@ -79,20 +86,13 @@ export const DailyForecast = ({ data, t, tDays, lang, temperatureUnit }: DailyFo
     return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour >= 12 ? 'PM' : 'AM'}`;
   };
 
-  // Position/size the gradient range bar relative to the week's overall min/max
-  const rangeBar = (minTemp: number, maxTemp: number) => {
-    const start = ((minTemp - weekMin) / weekSpan) * 100;
-    const end = ((maxTemp - weekMin) / weekSpan) * 100;
-    return { start, end, width: end - start };
-  };
-
   return (
     <div className="glass-card p-6 mb-6 animate-fade-in stagger-5">
       <h3 className="text-white text-2xl font-semibold mb-6">{t}</h3>
 
       <div className="space-y-2">
         {forecast.map((day, index) => {
-          const { start, width } = rangeBar(day.minTemp, day.maxTemp);
+          const { start, width } = rangeBar(day.minTemp, day.maxTemp, weekMin, weekMax);
           return (
             <div
               key={index}
@@ -114,7 +114,7 @@ export const DailyForecast = ({ data, t, tDays, lang, temperatureUnit }: DailyFo
               <div className="flex items-center gap-4 sm:contents">
                 <div className="text-blue-200 text-xs sm:text-sm flex items-center gap-1">
                   <span className="text-current" aria-hidden="true">•</span>
-                  <span>{day.precipitation.toFixed(1)} mm</span>
+                  <span>{formatPrecip(day.precipitation)} {precipUnit}</span>
                 </div>
 
                 {/* Apple-style temperature range bar */}

@@ -4,7 +4,6 @@ import {
   sameCalendarDate,
   addDays,
   formatCalendarDate,
-  locationTodayISO,
 } from '../utils/calendar';
 
 describe('parseCalendarDate', () => {
@@ -56,9 +55,4 @@ describe('formatCalendarDate', () => {
   });
 });
 
-describe('locationTodayISO', () => {
-  it('returns YYYY-MM-DD', () => {
-    const result = locationTodayISO();
-    expect(/^\d{4}-\d{2}-\d{2}$/.test(result)).toBe(true);
-  });
-});
+

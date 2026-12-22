@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { PHOTO_PROXY_BASE } from '../utils/env';
 
 /** Curated static photos in public/cities/ (Wikimedia Commons), served by
  *  whichever host serves the app (Phoenix or Amplify) so the Amplify
@@ -77,7 +78,7 @@ export const CityPhoto = ({ city, credit, onShownChange }: CityPhotoProps) => {
           if (src.startsWith('/cities/')) {
             setSrc(`/city-photo?name=${encodeURIComponent(photoName)}`);
           } else if (src.startsWith('/city-photo')) {
-            setSrc(`https://weather.digitalenergy.work/city-photo?name=${encodeURIComponent(photoName)}`);
+            setSrc(`${PHOTO_PROXY_BASE}/city-photo?name=${encodeURIComponent(photoName)}`);
           } else {
             setVisible(false);
           }
