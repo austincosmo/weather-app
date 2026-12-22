@@ -1,3 +1,4 @@
+9ec2d45 fix: sunrise/sunset labels and values same size
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import type { TemperatureUnit, WeatherData, LocationData } from './services/weatherService';
 import { getCurrentLocation, getWeatherData, getAirQualityData, getWeatherDescription, getAQICategory } from './services/weatherService';
@@ -554,14 +555,20 @@ const formatPrecip = (mm: number): string => {
                       valueClassName={getAQICategory(current.us_aqi!, lang).color}
                     />
                   ) : null}
-                  <BentoTile
-                    label={t.sunrise}
-                    value={formatApiTime(weatherData.daily.sunrise[0])}
-                    unit=""
-                    sub={`${t.sunset} ${formatApiTime(weatherData.daily.sunset[0])}`}
-                    subLarge
-                    valueClassName="text-white"
-                  />
+                  <div className="glass-card p-5 sm:p-6 animate-fade-in flex flex-col">
+                    <div className="text-white/50 text-[10px] uppercase tracking-wider font-medium mb-1.5">
+                      {t.sunrise}
+                    </div>
+                    <div className="text-2xl sm:text-3xl font-light leading-none text-white">
+                      {formatApiTime(weatherData.daily.sunrise[0])}
+                    </div>
+                    <div className="text-white/50 text-[10px] uppercase tracking-wider font-medium mt-3 mb-1.5">
+                      {t.sunset}
+                    </div>
+                    <div className="text-2xl sm:text-3xl font-light leading-none text-white">
+                      {formatApiTime(weatherData.daily.sunset[0])}
+                    </div>
+                  </div>
                 </div>
 
             {/* Tab bar under the detail panel */}
@@ -628,11 +635,10 @@ interface BentoTileProps {
   wide?: boolean;
   arrowDeg?: number;
   subClassName?: string;
-  subLarge?: boolean;
   valueClassName?: string;
 }
 
-const BentoTile = ({ label, value, unit, sub, wide, arrowDeg, subClassName, subLarge, valueClassName }: BentoTileProps) => {
+const BentoTile = ({ label, value, unit, sub, wide, arrowDeg, subClassName, valueClassName }: BentoTileProps) => {
   const base = 'glass-card p-5 sm:p-6 animate-fade-in';
   const wideCls = wide ? 'sm:col-span-2 lg:col-span-2' : '';
   return (
@@ -650,9 +656,7 @@ const BentoTile = ({ label, value, unit, sub, wide, arrowDeg, subClassName, subL
           </div>
         )}
       </div>
-      <div className={subLarge
-        ? `text-2xl sm:text-3xl font-light leading-none text-white mt-1.5 ${subClassName ?? ''}`
-        : `text-white/40 text-xs mt-1.5 leading-snug ${subClassName ?? ''}`}>
+      <div className={`text-white/40 text-xs mt-1.5 leading-snug ${subClassName ?? ''}`}>
         {sub}
       </div>
     </div>
