@@ -1,17 +1,29 @@
 name: Mirror to austincosmo
+
 on:
-  push:
-    branches: [main]
+  workflow_call:
+    secrets:
+      MIRROR_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
 jobs:
   mirror:
-    if: github.repository == 'kirkzheng01/weather-app'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'kirkzheng01/weather-app'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Push to austincosmo/weather-app
+      - name: Fast-forward austincosmo/weather-app to the tested commit
+        env:
+          MIRROR_TOKEN: ${{ secrets.MIRROR_TOKEN }}
         run: |
-          git remote add mirror https://x-access-token:${{ secrets.MIRROR_TOKEN }}@github.com/austincosmo/weather-app.git
-          git push mirror HEAD:main --force
+          test -n "$MIRROR_TOKEN"
+          git -c 'credential.helper=' -c 'credential.helper=!f() { if [ "$1" = get ]; then printf "%s\\n" "username=x-access-token" "password=$MIRROR_TOKEN"; fi; }; f' \
+            push https://github.com/austincosmo/weather-app.git HEAD:refs/heads/main
