@@ -333,7 +333,7 @@ const formatPrecip = (mm: number): string => {
   // location's wall-clock time with no zone offset, so apply the observation's
   // actual UTC offset from the API (utc_offset_seconds) instead of the
   // browser's time zone, which may differ from the location's.
-  const observationTime = new Date(`${current.time}Z`).getTime() - ((current.utc_offset_seconds ?? 0) * 1000);
+  const observationTime = new Date(`${current.time}Z`).getTime() - ((weatherData.utc_offset_seconds ?? 0) * 1000);
   const isStale = now - observationTime > 30 * 60 * 1000;
 
   return (

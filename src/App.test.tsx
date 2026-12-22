@@ -7,9 +7,9 @@ const weatherData: WeatherData = {
   latitude: 37.3382,
   longitude: -121.8863,
   timezone: 'America/Los_Angeles',
+  utc_offset_seconds: -28800,
   current: {
     time: '2026-12-22T14:00:00',
-    utc_offset_seconds: -28800,
     temperature_2m: 20,
     relative_humidity_2m: 50,
     apparent_temperature: 21,
