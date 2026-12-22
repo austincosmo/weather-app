@@ -91,6 +91,10 @@ const unitSymbol = (unit: 'celsius' | 'fahrenheit') => (unit === 'fahrenheit' ? 
 const mean = (values: number[]) =>
   values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0;
 
+// Mean of a measurement array, or null when the array is empty (all values
+// null for that month) — empty months must stay null, not become 0.
+const meanOrNull = (values: number[]): number | null => (values.length ? mean(values) : null);
+
 const addMonths = (year: number, month: number, n: number): { year: number; month: number } => {
   const total = year * 12 + (month - 1) + n;
   return { year: Math.floor(total / 12), month: (total % 12 + 12) % 12 + 1 };
@@ -129,7 +133,10 @@ const computePresetRange = (id: PresetId, today: string): { start: string; end: 
       const endDate = shift(new Date(todayDate), -5);
       const monthEnd = new Date(endDate.getFullYear(), endDate.getMonth() + 1, 0);
       const end = monthEnd > endDate ? endDate : monthEnd;
-      const { year: sy, month: sm } = addMonths(end.getFullYear(), end.getMonth() + 1, -12);
+      // 12 calendar months inclusive: start is the first day of the month 11
+      // months before end's month (end's month makes the 12th). -12 would
+      // touch 13 calendar months when end sits mid-month.
+      const { year: sy, month: sm } = addMonths(end.getFullYear(), end.getMonth() + 1, -11);
       return { start: fmtIso(sy, sm, 1), end: toIso(end) };
     }
     case 'sameMonthLastYear': {
@@ -227,6 +234,9 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
       setData(cached);
       setCommittedRange(range);
       setCommittedCity(city);
+      setLoading(false);
+      setLoadFailed(false);
+      setError(null);
       return;
     }
 
@@ -313,17 +323,17 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
       const nonNullTemps = ds.filter((d) => d.tempMean !== null);
       return {
         date: `${key}-01`,
-        tempMax: mean(ds.filter((d) => d.tempMax !== null).map((d) => d.tempMax!)),
-        tempMean: mean(nonNullTemps.map((d) => d.tempMean!)),
-        tempMin: mean(ds.filter((d) => d.tempMin !== null).map((d) => d.tempMin!)),
-        rhMax: mean(ds.filter((d) => d.rhMax !== null).map((d) => d.rhMax!)),
-        rhMean: mean(ds.filter((d) => d.rhMean !== null).map((d) => d.rhMean!)),
-        rhMin: mean(ds.filter((d) => d.rhMin !== null).map((d) => d.rhMin!)),
+        tempMax: meanOrNull(ds.filter((d) => d.tempMax !== null).map((d) => d.tempMax!)),
+        tempMean: meanOrNull(nonNullTemps.map((d) => d.tempMean!)),
+        tempMin: meanOrNull(ds.filter((d) => d.tempMin !== null).map((d) => d.tempMin!)),
+        rhMax: meanOrNull(ds.filter((d) => d.rhMax !== null).map((d) => d.rhMax!)),
+        rhMean: meanOrNull(ds.filter((d) => d.rhMean !== null).map((d) => d.rhMean!)),
+        rhMin: meanOrNull(ds.filter((d) => d.rhMin !== null).map((d) => d.rhMin!)),
         precip:
           ds.filter((d) => d.precip !== null).length > 0
             ? ds.filter((d) => d.precip !== null).reduce((a, d) => a + d.precip!, 0)
             : null,
-        windMax: mean(ds.filter((d) => d.windMax !== null).map((d) => d.windMax!)),
+        windMax: meanOrNull(ds.filter((d) => d.windMax !== null).map((d) => d.windMax!)),
       };
     });
   }, []);

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { HistoryTab, type HistoryTabProps } from './HistoryTab';
 import { getArchiveData } from '../../services/weatherService';
 import { translations } from '../../i18n/translations';
@@ -19,7 +19,7 @@ vi.mock('../../services/weatherService', async () => {
 
 const mockedGetArchiveData = getArchiveData as ReturnType<typeof vi.fn>;
 
-const archiveResponse = (overrides: Record<string, (number | null)[]> = {}) => {
+const archiveResponse = (overrides: Record<string, (number | null)[]> = {}, timeOverride?: string[]) => {
   // Fresh arrays on every call so tests never share array references.
   const base = {
     time: ['2026-12-18', '2026-12-19'],
@@ -32,11 +32,12 @@ const archiveResponse = (overrides: Record<string, (number | null)[]> = {}) => {
     precipitation_sum: [0, 2],
     wind_speed_10m_max: [10, 15],
   };
+  const daily = timeOverride ? { ...base, ...overrides, time: timeOverride } : { ...base, ...overrides };
   return {
     latitude: 37.3382,
     longitude: -121.8863,
     timezone: 'America/Los_Angeles',
-    daily: { ...base, ...overrides },
+    daily,
   };
 };
 
@@ -117,5 +118,76 @@ describe('HistoryTab (production behavior)', () => {
 
     await waitFor(() => screen.getByText('Failed to load history data. Please try again.'));
     expect(screen.getByRole('button', { name: 'Try Again' })).toBeDefined();
+  });
+
+  // Item 6: a cache hit must not leave `loading` true and must not refetch.
+  it('serves a cached range from the module cache without refetching or a loading flash', async () => {
+    mockedGetArchiveData.mockResolvedValue(archiveResponse());
+    const { container } = render(<HistoryTab {...baseProps('2026-12-23')} />);
+
+    await waitFor(() => expect(container.querySelector('svg[viewBox="0 0 680 300"]')).not.toBeNull());
+    expect(mockedGetArchiveData).toHaveBeenCalledTimes(1);
+
+    // Remount: same range → module cache hit, data renders synchronously from
+    // the cache with no refetch and no loading state.
+    await act(async () => {
+      render(<HistoryTab {...baseProps('2026-12-23')} />);
+    });
+    expect(container.querySelector('svg[viewBox="0 0 680 300"]')).not.toBeNull();
+    expect(screen.queryByText(t.loading)).toBeNull();
+    expect(mockedGetArchiveData).toHaveBeenCalledTimes(1);
+  });
+
+  // Item 7: Last 12 Months must cover exactly 12 calendar months, not 13.
+  it('Last 12 Months spans exactly 12 calendar months', async () => {
+    mockedGetArchiveData.mockResolvedValue(archiveResponse());
+    render(<HistoryTab {...baseProps('2026-12-24')} />);
+    await waitFor(() => expect(mockedGetArchiveData).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Last 12 months' }));
+    await waitFor(() => expect(mockedGetArchiveData).toHaveBeenCalledTimes(2));
+
+    const lastCall = mockedGetArchiveData.mock.calls.at(-1)!;
+    expect(lastCall.slice(0, 2)).toEqual([37.3382, -121.8863]);
+    expect(lastCall[2]).toBe('2026-01-01');
+    expect(lastCall[3]).toBe('2026-12-19'); // end = today-5, mid-month → 12 months Jan..Dec
+  });
+
+  // Item 7: monthly aggregation preserves nulls for empty measurement arrays.
+  it('keeps all-null months null in monthly aggregation (no invented 0°C point)', async () => {
+    const janDays = Array.from({ length: 30 }, (_, i) => `2026-01-${String(i + 1).padStart(2, '0')}`);
+    const febDays = Array.from({ length: 28 }, (_, i) => `2026-02-${String(i + 1).padStart(2, '0')}`);
+    const janHighs = Array.from({ length: 30 }, (_, i) => 10 + (i % 5));
+    const nulls = Array.from({ length: 28 }, () => null);
+
+    mockedGetArchiveData.mockResolvedValue(
+      archiveResponse(
+        {
+          temperature_2m_max: [...janHighs, ...nulls],
+          temperature_2m_mean: [...janHighs.map((h) => h - 2), ...nulls],
+          temperature_2m_min: [...janHighs.map((h) => h - 5), ...nulls],
+          relative_humidity_2m_mean: nulls,
+          precipitation_sum: nulls,
+          wind_speed_10m_max: nulls,
+        },
+        [...janDays, ...febDays]
+      )
+    );
+
+    const { container } = render(<HistoryTab {...baseProps('2026-12-25')} />);
+    // Wait for the default range to load so the preset chips are on screen.
+    await waitFor(() => expect(container.querySelector('svg[viewBox="0 0 680 300"]')).not.toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Custom range' }));
+    fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2026-01-01' } });
+    fireEvent.change(screen.getByLabelText('End date'), { target: { value: '2026-07-01' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+
+    await waitFor(() => expect(screen.queryByText('Jan 1')).not.toBeNull());
+
+    // 181 days > 180 → monthly aggregation. February has no temperatures, so
+    // its aggregates stay null and the chart axis must not invent a 0°C point
+    // (the bug made mean() of an empty array return 0).
+    expect(screen.queryByText('0°C')).toBeNull();
+    expect(screen.queryByText('Feb 1')).not.toBeNull();
   });
 });

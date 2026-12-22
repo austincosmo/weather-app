@@ -1,0 +1,115 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { act, render, screen } from '@testing-library/react';
+import App from './App';
+import type { WeatherData } from './services/weatherService';
+
+const weatherData: WeatherData = {
+  latitude: 37.3382,
+  longitude: -121.8863,
+  timezone: 'America/Los_Angeles',
+  current: {
+    time: '2026-12-22T14:00:00',
+    utc_offset_seconds: -28800,
+    temperature_2m: 20,
+    relative_humidity_2m: 50,
+    apparent_temperature: 21,
+    precipitation: 0,
+    weather_code: 0,
+    wind_speed_10m: 10,
+    wind_direction_10m: 180,
+    is_day: 1,
+  },
+  hourly: {
+    time: Array.from({ length: 24 }, (_, i) => `2026-12-22T${String(14 + i).padStart(2, '0')}:00:00`),
+    temperature_2m: Array(24).fill(20),
+    precipitation_probability: Array(24).fill(0),
+    weather_code: Array(24).fill(0),
+    is_day: Array(24).fill(1),
+  },
+  daily: {
+    time: ['2026-12-22'],
+    temperature_2m_max: [22],
+    temperature_2m_min: [12],
+    precipitation_sum: [0],
+    weather_code: [0],
+    sunrise: ['2026-12-22T07:00:00'],
+    sunset: ['2026-12-22T17:00:00'],
+    uv_index_max: [3],
+  },
+};
+
+let fetchMock: ReturnType<typeof vi.fn>;
+let originalServiceWorker: PropertyDescriptor | undefined;
+
+beforeEach(() => {
+  originalServiceWorker = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker');
+  fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/air-quality')) {
+      return new Response(JSON.stringify({ current: { us_aqi: 1, pm2_5: 5 } }));
+    }
+    if (url.includes('/city-photo')) return new Response(null, { status: 200 });
+    return new Response(JSON.stringify(weatherData));
+  });
+  vi.stubGlobal('fetch', fetchMock);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  if (originalServiceWorker) {
+    Object.defineProperty(navigator, 'serviceWorker', originalServiceWorker);
+  } else {
+    Object.defineProperty(navigator, 'serviceWorker', {
+      value: undefined,
+      configurable: true,
+      writable: true,
+    });
+  }
+});
+
+describe('App', () => {
+  // Item 1: a missing Service Worker API must not crash rendering.
+  it('does not crash when navigator.serviceWorker is unavailable', async () => {
+    Object.defineProperty(navigator, 'serviceWorker', {
+      value: undefined,
+      configurable: true,
+      writable: true,
+    });
+
+    expect(() => render(<App />)).not.toThrow();
+
+    // Flush the mocked fetch (microtasks only).
+    await act(async () => {
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    });
+
+    expect(screen.queryByText('San Jose')).not.toBeNull();
+  });
+
+  // Item 5: staleness uses the observation's actual UTC offset and is
+  // recomputed periodically so the badge appears ~30 minutes after the
+  // observation even if the page stays open.
+  it('staleness uses the observation UTC offset and refreshes periodically', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-22T22:00:00Z'));
+
+    render(<App />);
+
+    // Observation: 14:00 local at UTC-08:00 => 22:00 UTC. "Now" is 22:00 UTC,
+    // so the observation is fresh. Without the offset correction current.time
+    // would read as 14:00 UTC and incorrectly look 8 hours stale.
+    await act(async () => {
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    });
+    expect(screen.queryByText('San Jose')).not.toBeNull();
+    expect(screen.queryByText('Stale data')).toBeNull();
+
+    act(() => vi.advanceTimersByTime(29 * 60 * 1000));
+    expect(screen.queryByText('Stale data')).toBeNull();
+
+    act(() => vi.advanceTimersByTime(2 * 60 * 1000));
+    expect(screen.queryByText('Stale data')).not.toBeNull();
+
+    vi.useRealTimers();
+  });
+});

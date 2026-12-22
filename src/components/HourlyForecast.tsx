@@ -235,7 +235,9 @@ export const HourlyForecast = ({ data, t, temperatureUnit, lang }: HourlyForecas
                   fill="white"
                   fillOpacity="0.9"
                   fontFamily="system-ui"
-                  className="temp-label"
+                  // Hide per-point temperature labels on narrow screens so
+                  // densely spaced dots keep readable labels (shown from sm up).
+                  className="temp-label hidden sm:block"
                 >
                   {displayTemp(hour.temperature)}°
                 </text>

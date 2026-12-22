@@ -118,6 +118,14 @@ function App() {
     return () => clearTimeout(timer);
   }, [copiedAt]);
 
+  // Recompute staleness periodically so the "stale data" badge appears about
+  // 30 minutes after the observation even if the page is left open.
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60 * 1000);
+    return () => clearInterval(timer);
+  }, []);
+
   const t: Translations = translations[lang];
   const fetchFailedMessage = useRef(t.errors.fetchFailed);
   fetchFailedMessage.current = t.errors.fetchFailed;
@@ -210,7 +218,9 @@ function App() {
   // tab is hidden or no input is focused (so in-progress input isn't dropped);
   // otherwise an update banner is shown the user can trigger reload from.
   const isReloadingRef = useRef(false);
-  const hadControllerRef = useRef(navigator.serviceWorker.controller !== null);
+  // Guard the Service Worker API: browsers without it (or jsdom/test envs)
+  // must not crash rendering on `navigator.serviceWorker.controller`.
+  const hadControllerRef = useRef(navigator.serviceWorker?.controller !== null);
 
   const installUpdate = useCallback(() => {
     isReloadingRef.current = true;
@@ -222,8 +232,11 @@ function App() {
 
     const updateServiceWorker = async () => {
       try {
+        // sw.js is an ES module (it exports functions shared with tests), so it
+        // must be registered as a module worker.
         const registration = await navigator.serviceWorker.register('/sw.js', {
           updateViaCache: 'none',
+          type: 'module',
         });
         await registration.update();
       } catch {
@@ -316,11 +329,12 @@ const formatPrecip = (mm: number): string => {
   const high = displayTemp(weatherData.daily.temperature_2m_max[0]);
   const low = displayTemp(weatherData.daily.temperature_2m_min[0]);
 
-  // Observation time from the location-local current.time. A date-time ISO
-  // string without a zone offset is read as local time, so this lines up with
-  // the location's own clock when the browser shares its time zone.
-  const observationTime = new Date(current.time);
-  const isStale = Date.now() - observationTime.getTime() > 30 * 60 * 1000;
+  // Observation time as an absolute UTC instant. current.time is the
+  // location's wall-clock time with no zone offset, so apply the observation's
+  // actual UTC offset from the API (utc_offset_seconds) instead of the
+  // browser's time zone, which may differ from the location's.
+  const observationTime = new Date(`${current.time}Z`).getTime() - ((current.utc_offset_seconds ?? 0) * 1000);
+  const isStale = now - observationTime > 30 * 60 * 1000;
 
   return (
     <div className="min-h-screen relative overflow-x-hidden">

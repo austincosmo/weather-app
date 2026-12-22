@@ -44,3 +44,74 @@ describe('CJK geocoding outgoing request', () => {
     expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('language=en'), expect.anything());
   });
 });
+
+describe('LocationSearch outside-click and keyboard handling', () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          results: [
+            { id: 1, name: 'San Jose', admin1: 'California', country: 'US', latitude: 37.3382, longitude: -121.8863 },
+          ],
+        })
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const openSuggestions = async () => {
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'San Jose' } });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(screen.queryByRole('listbox')).not.toBeNull();
+  };
+
+  it('keeps suggestions open when a suggestion is mousedowned, then selects it on click', async () => {
+    const onLocationSelect = vi.fn();
+    render(
+      <LocationSearch onLocationSelect={onLocationSelect} onCurrentLocation={vi.fn()} t={t} lang="en" />
+    );
+    await openSuggestions();
+
+    const option = screen.getByRole('option', { name: 'San Jose, California, US' });
+    // Mousedown fires before click: with the input-only ref the list was
+    // removed here, so the click never landed. The wrapper ref keeps it open.
+    fireEvent.mouseDown(option);
+    expect(screen.queryByRole('listbox')).not.toBeNull();
+
+    fireEvent.click(option);
+    expect(onLocationSelect).toHaveBeenCalledWith(37.3382, -121.8863, 'San Jose, California, US');
+  });
+
+  it('clears suggestions on mousedown outside the input+listbox wrapper', async () => {
+    render(<LocationSearch onLocationSelect={vi.fn()} onCurrentLocation={vi.fn()} t={t} lang="en" />);
+    await openSuggestions();
+
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it('keeps suggestions open on mousedown inside the wrapper (search button)', async () => {
+    render(<LocationSearch onLocationSelect={vi.fn()} onCurrentLocation={vi.fn()} t={t} lang="en" />);
+    await openSuggestions();
+
+    fireEvent.mouseDown(screen.getByRole('button', { name: 'Search' }));
+    expect(screen.queryByRole('listbox')).not.toBeNull();
+  });
+
+  it('Escape explicitly closes the suggestions', async () => {
+    render(<LocationSearch onLocationSelect={vi.fn()} onCurrentLocation={vi.fn()} t={t} lang="en" />);
+    await openSuggestions();
+
+    const input = screen.getByRole('combobox');
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(input.getAttribute('aria-expanded')).toBe('false');
+  });
+});

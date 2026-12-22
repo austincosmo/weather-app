@@ -14,9 +14,9 @@
 // (see vite.config.ts) so the static cache name changes byte-wise on deploy.
 
 const BUILD_ID = '__BUILD_ID__';
-const STATIC_CACHE_NAME = `weather-app-static-${BUILD_ID}`;
+export const STATIC_CACHE_NAME = `weather-app-static-${BUILD_ID}`;
 const PHOTO_CACHE_NAME = 'weather-app-photos';
-const RUNTIME_CACHE_NAME = 'weather-app-runtime';
+export const RUNTIME_CACHE_NAME = 'weather-app-runtime';
 const RUNTIME_MAX_ENTRIES = 60;
 
 // Assets to precache on install (app shell). Populated by the build plugin with
@@ -48,6 +48,14 @@ self.addEventListener('install', (event) => {
   );
 });
 
+// Whether a cache name belongs to this app (all our caches are prefixed with
+// 'weather-app-'). Activate only deletes weather-app-owned caches that are no
+// longer current, so caches belonging to other apps on the same origin are
+// never touched.
+export function isWeatherAppCache(name) {
+  return name.startsWith('weather-app-');
+}
+
 // Activate event - remove obsolete caches and take control of clients.
 self.addEventListener('activate', (event) => {
   event.waitUntil(
@@ -56,6 +64,7 @@ self.addEventListener('activate', (event) => {
         cacheNames
           .filter(
             (name) =>
+              isWeatherAppCache(name) &&
               name !== STATIC_CACHE_NAME && name !== PHOTO_CACHE_NAME && name !== RUNTIME_CACHE_NAME
           )
           .map((name) => caches.delete(name))
@@ -125,7 +134,7 @@ async function cacheFirst(request, cacheName) {
 }
 
 // Network-first with runtime cache cap. Used for HTML and same-origin runtime.
-async function networkFirst(request, cacheName) {
+export async function networkFirst(request, cacheName) {
   const cache = await caches.open(cacheName);
   try {
     const response = await fetch(request);
@@ -135,7 +144,11 @@ async function networkFirst(request, cacheName) {
     const cached = await cache.match(request);
     if (cached) return cached;
     if (request.mode === 'navigate') {
-      const index = await cache.match('/index.html');
+      // Fresh-install offline: /index.html was precached into STATIC_CACHE_NAME
+      // at install time, but may not be in the runtime cache yet. Fall back to
+      // the static cache so offline navigation returns the app shell (not 503).
+      const staticCache = await caches.open(STATIC_CACHE_NAME);
+      const index = await staticCache.match('/index.html');
       if (index) return index;
     }
     return new Response('Offline', { status: 503, statusText: 'Service Unavailable', headers: { 'Content-Type': 'text/plain' } });

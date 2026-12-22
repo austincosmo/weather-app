@@ -20,13 +20,13 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
-  // Service worker template (plain JS, service worker globals).
+  // Service worker template (ES module: functions are exported for tests).
   {
     files: ['sw.template.js'],
     extends: [js.configs.recommended],
     languageOptions: {
       ecmaVersion: 2020,
-      sourceType: 'script',
+      sourceType: 'module',
       globals: {
         ...globals.browser,
         self: 'readonly',

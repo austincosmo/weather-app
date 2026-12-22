@@ -16,6 +16,7 @@ const makeWeatherData = (overrides: Partial<WeatherData> = {}): WeatherData => {
     timezone: 'America/Los_Angeles',
     current: {
       time: baseHour,
+      utc_offset_seconds: -28800,
       temperature_2m: 20,
       relative_humidity_2m: 50,
       apparent_temperature: 21,
@@ -118,6 +119,37 @@ describe('HourlyForecast', () => {
       const cy = Number(pointCircles[i].getAttribute('cy'));
       const y = Number(tempLabels[i].getAttribute('y'));
       expect(y).toBeCloseTo(cy - 12, 0.1);
+    }
+  });
+
+  // Item 8: x-axis hour labels stay sparse and readable on narrow screens.
+  it('renders sparse x-axis hour labels (every 6 hours + final point)', () => {
+    const data = makeWeatherData();
+    const { container } = render(
+      <HourlyForecast data={data} t="Hourly Forecast" temperatureUnit="celsius" lang="en" />
+    );
+    const svg = container.querySelector('svg');
+    expect(svg).not.toBeNull();
+
+    const xLabels = Array.from(svg!.querySelectorAll('text')).filter((t) => t.getAttribute('y') === '178');
+    expect(xLabels.map((t) => t.textContent)).toEqual(['2 PM', '8 PM', '2 AM', '8 AM', '1 PM']);
+  });
+
+  // Item 8: per-point temperature labels are hidden on narrow screens so the
+  // densely spaced dots stay readable (shown again from sm up).
+  it('hides per-point temperature labels below the sm breakpoint', () => {
+    const data = makeWeatherData();
+    const { container } = render(
+      <HourlyForecast data={data} t="Hourly Forecast" temperatureUnit="celsius" lang="en" />
+    );
+    const svg = container.querySelector('svg');
+    expect(svg).not.toBeNull();
+
+    const tempLabels = Array.from(svg!.querySelectorAll('.temp-label'));
+    expect(tempLabels.length).toBe(24);
+    for (const label of tempLabels) {
+      expect(label.classList.contains('hidden')).toBe(true);
+      expect(label.classList.contains('sm:block')).toBe(true);
     }
   });
 });

@@ -33,6 +33,10 @@ export const LocationSearch = ({ onLocationSelect, onCurrentLocation, t, lang }:
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Wrapper ref containing both the input and the suggestions list, so an
+  // outside click is measured from the whole search control (clicking a
+  // suggestion must not dismiss the list before its click handler runs).
+  const wrapperRef = useRef<HTMLDivElement>(null);
   const LISTBOX_ID = 'city-search-listbox';
 
   // Open/close and highlight tracking for the combobox.
@@ -65,7 +69,9 @@ export const LocationSearch = ({ onLocationSelect, onCurrentLocation, t, lang }:
       else if (suggestions[0]) selectLocation(suggestions[0]);
     } else if (event.key === 'Escape') {
       event.preventDefault();
-      setQueryAndReset(query);
+      // Escape explicitly closes the suggestions (keeping the typed query).
+      setSuggestions([]);
+      setHighlightedIndex(-1);
     }
   }, [open, suggestions, highlightedIndex, query, selectLocation]);
 
@@ -75,10 +81,12 @@ export const LocationSearch = ({ onLocationSelect, onCurrentLocation, t, lang }:
     if (suggestions[0]) selectLocation(suggestions[0]);
   };
 
-  // Clicking outside the search clears the suggestions.
+  // Clicking outside the search clears the suggestions. The wrapper ref
+  // contains the input and the suggestions list, so clicking a suggestion
+  // keeps the list open long enough for its click handler to select it.
   useEffect(() => {
     const handleClick = (event: MouseEvent) => {
-      if (inputRef.current && !inputRef.current.contains(event.target as Node)) {
+      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
         setSuggestions([]);
         setHighlightedIndex(-1);
       }
@@ -136,7 +144,7 @@ export const LocationSearch = ({ onLocationSelect, onCurrentLocation, t, lang }:
   }, [query, lang]);
 
   return (
-    <div className="w-full max-w-md animate-fade-in stagger-2">
+    <div ref={wrapperRef} className="w-full max-w-md animate-fade-in stagger-2">
       <form onSubmit={handleSubmit} className="flex gap-2">
         <div className="relative flex-1 min-w-0">
           <input

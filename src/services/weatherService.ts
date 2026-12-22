@@ -4,6 +4,7 @@ export interface WeatherData {
   timezone: string;
   current: {
     time: string;
+    utc_offset_seconds: number;
     temperature_2m: number;
     relative_humidity_2m: number;
     apparent_temperature: number;
@@ -119,6 +120,7 @@ export const getWeatherData = async (
     latitude: latitude.toString(),
     longitude: longitude.toString(),
     current: [
+      'utc_offset_seconds',
       'temperature_2m',
       'relative_humidity_2m',
       'apparent_temperature',
