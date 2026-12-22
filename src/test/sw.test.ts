@@ -88,7 +88,14 @@ describe('networkFirst offline navigation fallback (item 3)', () => {
   const navigateRequest = (url = 'https://example.com/') =>
     ({ mode: 'navigate' as const, url } as unknown as Request);
 
-  it('returns a runtime-cached page without opening the static cache', async () => {
+  it('prefers the installed shell to runtime HTML referencing a retired bundle', async () => {
+    await cacheFor(sw.RUNTIME_CACHE_NAME).put('https://example.com/', new Response('old.js'));
+    await cacheFor(sw.STATIC_CACHE_NAME).put('/index.html', new Response('current.js'));
+    const response = await sw.networkFirst(navigateRequest(), sw.RUNTIME_CACHE_NAME);
+    expect(await response.text()).toBe('current.js');
+  });
+
+  it('falls back to runtime HTML when the installed shell is missing', async () => {
     const runtime = cacheFor('weather-app-runtime');
     await runtime.put('https://example.com/', new Response('cached html', { status: 200 }));
 
@@ -96,7 +103,7 @@ describe('networkFirst offline navigation fallback (item 3)', () => {
 
     expect(response).not.toBeNull();
     expect(await response.text()).toBe('cached html');
-    expect(opened).not.toContain(sw.STATIC_CACHE_NAME);
+    expect(opened).toContain(sw.STATIC_CACHE_NAME);
   });
 
   it('offline navigation reads /index.html from STATIC_CACHE_NAME instead of returning 503', async () => {

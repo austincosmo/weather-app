@@ -105,6 +105,18 @@ describe('LocationSearch outside-click and keyboard handling', () => {
     expect(screen.queryByRole('listbox')).not.toBeNull();
   });
 
+  it('cannot submit results from the previous query during debounce', async () => {
+    const select = vi.fn();
+    render(<LocationSearch onLocationSelect={select} onCurrentLocation={vi.fn()} t={t} lang="en" />);
+    await openSuggestions();
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'London' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.submit(input.closest('form')!);
+    expect(select).not.toHaveBeenCalled();
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
   it('Escape explicitly closes the suggestions', async () => {
     render(<LocationSearch onLocationSelect={vi.fn()} onCurrentLocation={vi.fn()} t={t} lang="en" />);
     await openSuggestions();

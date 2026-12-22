@@ -141,16 +141,15 @@ export async function networkFirst(request, cacheName) {
     if (response.ok) await cachePut(cacheName, request, response);
     return response;
   } catch {
-    const cached = await cache.match(request);
-    if (cached) return cached;
     if (request.mode === 'navigate') {
-      // Fresh-install offline: /index.html was precached into STATIC_CACHE_NAME
-      // at install time, but may not be in the runtime cache yet. Fall back to
-      // the static cache so offline navigation returns the app shell (not 503).
+      // Runtime HTML can reference assets removed by an upgrade. Prefer the
+      // shell installed alongside this worker's versioned JS and CSS.
       const staticCache = await caches.open(STATIC_CACHE_NAME);
       const index = await staticCache.match('/index.html');
       if (index) return index;
     }
+    const cached = await cache.match(request);
+    if (cached) return cached;
     return new Response('Offline', { status: 503, statusText: 'Service Unavailable', headers: { 'Content-Type': 'text/plain' } });
   }
 }

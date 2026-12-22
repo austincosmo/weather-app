@@ -77,8 +77,15 @@ describe('HistoryTab (production behavior)', () => {
 
     // All stats have no valid data, so they render "—" instead of 0.
     await waitFor(() => expect(screen.getAllByText('—').length).toBeGreaterThan(0));
+    expect(screen.getByText('— Rainy Days')).toBeTruthy();
     // HistoryChart returns null when every temperature is null (no 680x300 chart svg).
     expect(container.querySelector('svg[viewBox="0 0 680 300"]')).toBeNull();
+  });
+
+  it('distinguishes observed dry days from missing precipitation', async () => {
+    mockedGetArchiveData.mockResolvedValue(archiveResponse({ precipitation_sum: [0, 0] }));
+    render(<HistoryTab {...baseProps('2026-11-12')} />);
+    expect(await screen.findByText('0 Rainy Days')).toBeTruthy();
   });
 
   it('downloads actual CSV content produced by production logic', async () => {
@@ -91,6 +98,7 @@ describe('HistoryTab (production behavior)', () => {
       expect(btn.disabled).toBe(false);
     });
 
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     let capturedBlob: Blob | null = null;
     const createObjectURL = vi
       .spyOn(URL, 'createObjectURL')
@@ -101,6 +109,7 @@ describe('HistoryTab (production behavior)', () => {
 
     fireEvent.click(screen.getByText('Download CSV'));
 
+    expect(download).toHaveBeenCalledOnce();
     expect(capturedBlob).not.toBeNull();
     const csv = await capturedBlob!.text();
 

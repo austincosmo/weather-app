@@ -3,8 +3,6 @@ import { WeatherIcon } from './WeatherIcon';
 import { convertTemp } from '../utils/units';
 import type { Translations, Language } from '../i18n/translations';
 import { translations } from '../i18n/translations';
-import { useRef } from 'react';
-import { useChartSvgHeight } from '../utils/chart';
 
 interface HourlyForecastProps {
   data: WeatherData;
@@ -52,9 +50,9 @@ export const HourlyForecast = ({ data, t, temperatureUnit, lang }: HourlyForecas
 
   const chartWidth = 24 * 60; // 60px per hour
   const chartHeight = 182;
-  const paddingTop = 20;
-  const paddingBottom = 47; // room for Min label below curve + x-axis labels
-  const paddingLeft = 40;
+  const paddingTop = 28;
+  const paddingBottom = 58; // room for Min label below curve + x-axis labels
+  const paddingLeft = 56;
   const paddingRight = 20;
   const usableHeight = chartHeight - paddingTop - paddingBottom;
 
@@ -97,15 +95,6 @@ export const HourlyForecast = ({ data, t, temperatureUnit, lang }: HourlyForecas
     temps.length > 0 ? Math.round(temps.reduce((a, b) => a + b, 0) / temps.length) : 0;
   const chartAriaLabel = `${tChart.temperatureChart}. ${tChart.minTemp} ${minTemp}°, ${tChart.maxTemp} ${maxTemp}°, ${tChart.avgTemp} ${avgTemp}°.`;
 
-  // Measure the container so the SVG keeps its logical aspect ratio (no
-  // preserveAspectRatio="none" distortion) at any width.
-  const chartRef = useRef<HTMLDivElement | null>(null);
-  const svgHeight = useChartSvgHeight(
-    chartRef,
-    chartWidth + paddingLeft + paddingRight,
-    chartHeight
-  );
-
   // Min/Max labels
   const minIndex = temps.indexOf(minTemp);
   const maxIndex = temps.indexOf(maxTemp);
@@ -126,12 +115,11 @@ export const HourlyForecast = ({ data, t, temperatureUnit, lang }: HourlyForecas
       <h3 className="text-white text-2xl font-semibold mb-6">{t}</h3>
 
       {/* Temperature Chart */}
-      <div className="mb-6" ref={chartRef}>
+      <div className="mb-6 overflow-x-auto" role="region" aria-label={t} tabIndex={0}>
         <svg
           width="100%"
-          height={svgHeight}
           viewBox={`0 0 ${chartWidth + paddingLeft + paddingRight} ${chartHeight}`}
-          className="w-full"
+          className="w-full min-w-[960px] h-auto"
           role="img"
           aria-label={chartAriaLabel}
         >
@@ -173,7 +161,7 @@ export const HourlyForecast = ({ data, t, temperatureUnit, lang }: HourlyForecas
           </g>
 
           {/* Y-axis temperature labels */}
-          <g fontSize="10" fill="white" fillOpacity="0.6" fontFamily="system-ui">
+          <g fontSize="17" fill="white" fillOpacity="0.6" fontFamily="system-ui">
             {yAxisLabels.map((label, i) => (
               <text
                 key={i}
@@ -188,7 +176,7 @@ export const HourlyForecast = ({ data, t, temperatureUnit, lang }: HourlyForecas
           </g>
 
           {/* X-axis hour labels from actual timestamps (every 6h from first point + final). */}
-          <g fontSize="10" fill="white" fillOpacity="0.6" fontFamily="system-ui" textAnchor="middle">
+          <g fontSize="17" fill="white" fillOpacity="0.6" fontFamily="system-ui" textAnchor="middle">
             {labelIndices.map((index) => (
               <text key={index} x={getX(index)} y={chartHeight - 4} dominantBaseline="alphabetic">
                 {formatHour(next24Hours[index].time)}
@@ -230,7 +218,7 @@ export const HourlyForecast = ({ data, t, temperatureUnit, lang }: HourlyForecas
                   y={getY(temps[index]) - 12}
                   textAnchor="middle"
                   dominantBaseline="alphabetic"
-                  fontSize="11"
+                  fontSize="17"
                   fontWeight="600"
                   fill="white"
                   fillOpacity="0.9"
@@ -261,7 +249,7 @@ export const HourlyForecast = ({ data, t, temperatureUnit, lang }: HourlyForecas
               y={getY(minTemp) + 18}
               textAnchor="middle"
               dominantBaseline="hanging"
-              fontSize="10"
+              fontSize="17"
               fill="#06b6d4"
               fontWeight="600"
               fontFamily="system-ui"
@@ -283,7 +271,7 @@ export const HourlyForecast = ({ data, t, temperatureUnit, lang }: HourlyForecas
               y={getY(maxTemp) + 18}
               textAnchor="middle"
               dominantBaseline="hanging"
-              fontSize="10"
+              fontSize="17"
               fill="#f97316"
               fontWeight="600"
               fontFamily="system-ui"

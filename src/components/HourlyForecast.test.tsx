@@ -122,6 +122,16 @@ describe('HourlyForecast', () => {
     }
   });
 
+  it('keeps the hourly plot scrollable and keyboard accessible on narrow screens', () => {
+    const { getByRole } = render(
+      <HourlyForecast data={makeWeatherData()} t="Hourly Forecast" temperatureUnit="celsius" lang="en" />
+    );
+    const region = getByRole('region', { name: 'Hourly Forecast' });
+    expect(region.tabIndex).toBe(0);
+    expect(region.classList.contains('overflow-x-auto')).toBe(true);
+    expect(region.querySelector('svg')?.classList.contains('min-w-[960px]')).toBe(true);
+  });
+
   // Item 8: x-axis hour labels stay sparse and readable on narrow screens.
   it('renders sparse x-axis hour labels (every 6 hours + final point)', () => {
     const data = makeWeatherData();

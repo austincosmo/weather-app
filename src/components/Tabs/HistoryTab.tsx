@@ -375,7 +375,7 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
 
     const rainValues = data.filter((d) => d.precip !== null).map((d) => d.precip!);
     const rainTotal = rainValues.length > 0 ? rainValues.reduce((a, b) => a + b, 0) : null;
-    const rainyDays = rainValues.filter((v) => v > 0).length;
+    const rainyDays = rainValues.length ? rainValues.filter((v) => v > 0).length : null;
 
     const hottest = withMax.length
       ? withMax.reduce((a, b) => (b.tempMax! > a.tempMax! ? b : a))
@@ -491,7 +491,7 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
     lines.push(`${t.summary.avgHigh}: ${formatTemp(s.avgHigh)}`);
     lines.push(`${t.summary.avgLow}: ${formatTemp(s.avgLow)}`);
     lines.push(`${t.summary.avgHumidity}: ${s.avgHumidity === null ? '—' : Math.round(s.avgHumidity)}%`);
-    lines.push(`${t.summary.rainTotal}: ${s.rainTotal === null ? '—' : `${formatPrecip(s.rainTotal)} ${precipUnit}`} (${s.rainyDays} ${t.summary.rainyDays})`);
+    lines.push(`${t.summary.rainTotal}: ${s.rainTotal === null ? '—' : `${formatPrecip(s.rainTotal)} ${precipUnit}`} (${s.rainyDays ?? '—'} ${t.summary.rainyDays})`);
     lines.push(
       `${t.summary.hottest}: ${formatTemp(s.hottest?.tempMax ?? null)} ${t.output.on} ${
         s.hottest ? formatCalendarDate(s.hottest.date, lang) : '--'
@@ -680,7 +680,7 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
           {renderTile(
             t.summary.rainTotal,
             summary.rainTotal === null ? '—' : `${formatPrecip(summary.rainTotal)} ${precipUnit}`,
-            `${summary.rainyDays} ${t.summary.rainyDays}`
+            `${summary.rainyDays ?? '—'} ${t.summary.rainyDays}`
           )}
           {renderTile(
             t.summary.hottest,

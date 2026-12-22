@@ -74,8 +74,7 @@ function App() {
   // shown. Only updated on a successful fetch, so a failed city change never
   // relabels previous weather (no "Paris heading + Beijing data").
   const [location, setLocation] = useState<SelectedLocation>(initialLocation);
-  // The coords + name currently being fetched; separate from the committed
-  // display location so the heading isn't relabeled until the fetch succeeds.
+  // Each selection creates a new request, including a retry of the same city.
   const [fetchCoords, setFetchCoords] = useState<SelectedLocation>(initialLocation);
   const [lang, setLang] = useState<Language>(() => urlParams.lang ?? ((storage.get(STORAGE_KEYS.language, 'en') as string) === 'zh' ? 'zh' : 'en'));
   // Reflect the UI language on the document element (en/zh) for i18n and CSS.
@@ -160,6 +159,7 @@ function App() {
       setLoading(true);
     }
     setError(null);
+    setErrorDismissed(false);
 
     try {
       // Always fetch metric; temperatureUnit is converted at render (B2-04).
@@ -197,7 +197,7 @@ function App() {
 
   useEffect(() => {
     fetchWeather(fetchCoords.latitude, fetchCoords.longitude, fetchCoords.name);
-  }, [fetchWeather, fetchCoords.latitude, fetchCoords.longitude, fetchCoords.name]);
+  }, [fetchWeather, fetchCoords]);
 
   // Auto-dismiss the location error banner after ~8 seconds; manual dismissal remains available.
   useEffect(() => {
@@ -220,7 +220,7 @@ function App() {
   const isReloadingRef = useRef(false);
   // Guard the Service Worker API: browsers without it (or jsdom/test envs)
   // must not crash rendering on `navigator.serviceWorker.controller`.
-  const hadControllerRef = useRef(navigator.serviceWorker?.controller !== null);
+  const hadControllerRef = useRef(Boolean(navigator.serviceWorker?.controller));
 
   const installUpdate = useCallback(() => {
     isReloadingRef.current = true;
@@ -228,13 +228,14 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
+    const worker = navigator.serviceWorker;
+    if (!import.meta.env.PROD || !worker) return;
 
     const updateServiceWorker = async () => {
       try {
         // sw.js is an ES module (it exports functions shared with tests), so it
         // must be registered as a module worker.
-        const registration = await navigator.serviceWorker.register('/sw.js', {
+        const registration = await worker.register('/sw.js', {
           updateViaCache: 'none',
           type: 'module',
         });
@@ -244,8 +245,8 @@ function App() {
       }
     };
 
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (isReloadingRef.current || !navigator.serviceWorker.controller) return;
+    const onControllerChange = () => {
+      if (isReloadingRef.current || !worker.controller) return;
       if (!hadControllerRef.current) {
         hadControllerRef.current = true;
         return;
@@ -257,15 +258,19 @@ function App() {
       } else {
         setUpdateAvailable(true);
       }
-    });
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void updateServiceWorker();
+    };
 
-    window.addEventListener('load', updateServiceWorker);
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') updateServiceWorker();
-    });
+    worker.addEventListener('controllerchange', onControllerChange);
+    if (document.readyState === 'complete') void updateServiceWorker();
+    else window.addEventListener('load', updateServiceWorker);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
+      worker.removeEventListener('controllerchange', onControllerChange);
       window.removeEventListener('load', updateServiceWorker);
-      document.removeEventListener('visibilitychange', updateServiceWorker);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, []);
 
@@ -294,7 +299,8 @@ function App() {
     }
   };
 
-  const handleRefresh = () => fetchWeather(location.latitude, location.longitude, location.name, true);
+  // Retry the requested city even while the last successful city is on screen.
+  const handleRefresh = () => fetchWeather(fetchCoords.latitude, fetchCoords.longitude, fetchCoords.name, true);
 
   const handleShare = async () => {
     try {

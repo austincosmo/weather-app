@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import App from './App';
 import type { WeatherData } from './services/weatherService';
 
@@ -38,12 +38,14 @@ const weatherData: WeatherData = {
   },
 };
 
-let fetchMock: ReturnType<typeof vi.fn>;
+let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;
 let originalServiceWorker: PropertyDescriptor | undefined;
 
 beforeEach(() => {
+  window.history.replaceState({}, '', '/');
+  localStorage.clear();
   originalServiceWorker = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker');
-  fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+  fetchMock = vi.fn<typeof fetch>(async (input) => {
     const url = String(input);
     if (url.includes('/air-quality')) {
       return new Response(JSON.stringify({ current: { us_aqi: 1, pm2_5: 5 } }));
@@ -84,6 +86,37 @@ describe('App', () => {
     });
 
     expect(screen.queryByText('San Jose')).not.toBeNull();
+  });
+
+  it.each(['select again', 'refresh'])('retries a failed city via %s', async (method) => {
+    const original = fetchMock.getMockImplementation()!;
+    let attempts = 0;
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/v1/search') {
+        return Promise.resolve(Response.json({
+          results: [{ name: 'Paris', latitude: 48.85, longitude: 2.35 }],
+        }));
+      }
+      if (url.pathname === '/v1/forecast' && url.searchParams.get('latitude') === '48.85') {
+        attempts++;
+        if (attempts === 1) return Promise.resolve(new Response(null, { status: 503 }));
+      }
+      return original(input);
+    });
+    const selectParis = async () => {
+      fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Paris' } });
+      fireEvent.click(await screen.findByRole('option', { name: 'Paris' }));
+    };
+    render(<App />);
+    await screen.findByRole('heading', { name: 'San Jose' });
+    await selectParis();
+    await screen.findByText(/failed to fetch weather/i);
+    expect(screen.getByRole('heading', { name: 'San Jose' })).toBeTruthy();
+    if (method === 'refresh') fireEvent.click(screen.getAllByRole('button', { name: 'Refresh Data' })[0]);
+    else await selectParis();
+    await screen.findByRole('heading', { name: 'Paris' });
+    expect(attempts).toBe(2);
   });
 
   // Item 5: staleness uses the observation's actual UTC offset and is

@@ -43,6 +43,7 @@ export const LocationSearch = ({ onLocationSelect, onCurrentLocation, t, lang }:
   const open = suggestions.length > 0;
   const setQueryAndReset = (value: string) => {
     setQuery(value);
+    setSuggestions([]);
     setHighlightedIndex(-1);
   };
 
@@ -73,7 +74,7 @@ export const LocationSearch = ({ onLocationSelect, onCurrentLocation, t, lang }:
       setSuggestions([]);
       setHighlightedIndex(-1);
     }
-  }, [open, suggestions, highlightedIndex, query, selectLocation]);
+  }, [open, suggestions, highlightedIndex, selectLocation]);
 
   // Select the first suggestion on submit.
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
@@ -97,11 +98,10 @@ export const LocationSearch = ({ onLocationSelect, onCurrentLocation, t, lang }:
 
   useEffect(() => {
     const trimmedQuery = query.trim();
-    // Min 2 characters; clear stale suggestions on every query change.
-    if (trimmedQuery.length < 2) {
-      setSuggestions([]);
-      return;
-    }
+    // Do not reuse results from the previous search language.
+    setSuggestions([]);
+    setHighlightedIndex(-1);
+    if (trimmedQuery.length < 2) return;
 
     const controller = new AbortController();
     const timeout = window.setTimeout(async () => {
@@ -118,6 +118,7 @@ export const LocationSearch = ({ onLocationSelect, onCurrentLocation, t, lang }:
         );
         if (!response.ok) throw new Error('Search request failed');
         const data = await response.json();
+        if (controller.signal.aborted) return;
         const results: GeocodingResult[] = data?.results ?? [];
         setSuggestions(
           results.map((r) => ({
