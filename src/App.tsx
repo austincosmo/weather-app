@@ -1,4 +1,3 @@
-9ec2d45 fix: sunrise/sunset labels and values same size
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import type { TemperatureUnit, WeatherData, LocationData } from './services/weatherService';
 import { getCurrentLocation, getWeatherData, getAirQualityData, getWeatherDescription, getAQICategory } from './services/weatherService';
