@@ -3,9 +3,25 @@
 // Wikimedia is blocked in mainland China, so CN visitors get bytes served
 // by us; everyone else is redirected straight to Wikimedia.
 const UA = { 'User-Agent': 'weather.digitalenergy.work city-photo proxy (contact: kzheng@muse.ai)' };
+const MAX_BYTES = 5_000_000;
+const UPSTREAM_TIMEOUT_MS = 5000;
+// Raster MIME allowlist only; image/svg+xml and everything else is rejected.
+const RASTER_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+
+// Upstream fetch with a hard timeout so a stalled Wikimedia/Wikipedia call
+// cannot hang the function indefinitely.
+async function fetchWithTimeout(url, opts = {}) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...opts, signal: controller.signal });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 async function fetchJson(url) {
-  const r = await fetch(url, { headers: UA });
+  const r = await fetchWithTimeout(url, { headers: UA });
   if (!r.ok) throw new Error(`upstream ${r.status}`);
   return r.json();
 }
@@ -66,25 +82,74 @@ export async function onRequestGet(context) {
   let sourceUrl = null;
   const cached = await cache.match(cacheKey);
   if (cached) {
-    sourceUrl = cached.headers.get('x-source-url');
-    if (!sourceUrl || !country || country === 'CN') return cached;
+    // Negative-cached 404: short TTL, return as-is for all visitors.
+    if (cached.headers.get('x-negative') === '1') return cached;
+    const cu = cached.headers.get('x-source-url');
+    if (cu && cu.startsWith('https://upload.wikimedia.org/')) sourceUrl = cu;
+    // CN serves bytes from cache; non-CN redirects to the source URL.
+    if (sourceUrl) {
+      if (!country || country === 'CN') {
+        if (cached.status === 200) return cached;
+        // CN reached a non-CN stub: fall through to fetch bytes from sourceUrl.
+      } else {
+        return Response.redirect(sourceUrl, 302);
+      }
+    }
+    // Cached source URL invalid or CN needs bytes: re-resolve / fetch below.
+  }
+
+  if (!sourceUrl) {
+    try {
+      sourceUrl = await resolve(name);
+    } catch {
+      sourceUrl = null;
+    }
+    if (!sourceUrl) {
+      // Negative-cache 404 with a short TTL.
+      const negative = new Response('no photo', {
+        status: 404,
+        headers: { 'Cache-Control': 'public, max-age=60', 'x-negative': '1' },
+      });
+      context.waitUntil(cache.put(cacheKey, negative.clone()));
+      return negative;
+    }
+  }
+
+  // Non-CN visitors: resolve once, cache the source URL, then 302 to Wikimedia.
+  if (country && country !== 'CN') {
+    const stub = new Response(null, {
+      status: 302,
+      headers: {
+        Location: sourceUrl,
+        'x-source-url': sourceUrl,
+        'Cache-Control': 'public, max-age=3600',
+      },
+    });
+    context.waitUntil(cache.put(cacheKey, stub.clone()));
     return Response.redirect(sourceUrl, 302);
   }
 
+  // CN visitors: serve image bytes, validating MIME allowlist and size.
   try {
-    sourceUrl = await resolve(name);
-    if (!sourceUrl) return new Response('no photo', { status: 404 });
-    if (country && country !== 'CN') return Response.redirect(sourceUrl, 302);
-    const img = await fetch(sourceUrl, { headers: UA });
+    const img = await fetchWithTimeout(sourceUrl, { headers: UA });
     if (!img.ok) return new Response('upstream error', { status: 502 });
-    const ctype = img.headers.get('content-type') ?? '';
-    const body = await img.arrayBuffer();
-    if (!ctype.startsWith('image/') || body.byteLength > 5_000_000) {
-      return new Response('bad image', { status: 502 });
+
+    // Content-length early reject before buffering.
+    const contentLength = img.headers.get('content-length');
+    if (contentLength !== null && Number(contentLength) > MAX_BYTES) {
+      return new Response('image too large', { status: 502 });
     }
+
+    const ctype = img.headers.get('content-type') ?? '';
+    if (!RASTER_MIMES.has(ctype)) return new Response('bad image', { status: 502 });
+
+    const body = await img.arrayBuffer();
+    if (body.byteLength > MAX_BYTES) return new Response('image too large', { status: 502 });
+
     const response = new Response(body, {
       headers: {
         'Content-Type': ctype,
+        'X-Content-Type-Options': 'nosniff',
         'Cache-Control': 'public, max-age=2592000, immutable',
         'Access-Control-Allow-Origin': '*',
         'x-source-url': sourceUrl,

@@ -31,9 +31,11 @@ export const HourlyForecast = ({ data, t, temperatureUnit, lang }: HourlyForecas
   });
 
   const formatHour = (timeString: string) => {
-    return new Date(timeString).toLocaleTimeString(lang === 'zh' ? 'zh-CN' : 'en-US', {
-      hour: 'numeric',
-    });
+    // Parse the hour straight from the ISO string; never new Date(...).toLocaleTimeString,
+    // which would apply the browser's timezone offset to location-local times.
+    const hour = Number(timeString.slice(11, 13));
+    if (lang === 'zh') return `${hour}时`;
+    return hour === 0 ? '12 AM' : hour < 12 ? `${hour} AM` : hour === 12 ? '12 PM' : `${hour - 12} PM`;
   };
 
   // Chart calculations
@@ -88,7 +90,9 @@ export const HourlyForecast = ({ data, t, temperatureUnit, lang }: HourlyForecas
 
   // Grid lines data
   const horizontalGrids = [0, 0.25, 0.5, 0.75, 1];
-  const verticalGrids = [0, 6, 12, 18, 24];
+  const lastIndex = next24Hours.length - 1;
+  const labelIndices = [0, 6, 12, 18].filter((i) => i <= lastIndex);
+  if (!labelIndices.includes(lastIndex)) labelIndices.push(lastIndex);
   const yAxisLabels = [
     { y: paddingTop + 4, value: Math.round(maxTemp), baseline: 'hanging' as const },
     { y: paddingTop + usableHeight / 2 + 4, value: Math.round((maxTemp + minTemp) / 2), baseline: 'middle' as const },
@@ -136,14 +140,14 @@ export const HourlyForecast = ({ data, t, temperatureUnit, lang }: HourlyForecas
             ))}
           </g>
 
-          {/* Grid lines - vertical (every 6 hours) */}
+          {/* Grid lines - vertical (every 6 hours from the first data point, plus the final point). */}
           <g stroke="white" strokeOpacity="0.08" strokeWidth="1">
-            {verticalGrids.map((hour, i) => (
+            {labelIndices.map((index) => (
               <line
-                key={i}
-                x1={paddingLeft + hour * 60}
+                key={index}
+                x1={getX(index)}
                 y1={paddingTop}
-                x2={paddingLeft + hour * 60}
+                x2={getX(index)}
                 y2={paddingTop + usableHeight}
               />
             ))}
@@ -164,11 +168,11 @@ export const HourlyForecast = ({ data, t, temperatureUnit, lang }: HourlyForecas
             ))}
           </g>
 
-          {/* X-axis hour labels (every 6 hours) */}
+          {/* X-axis hour labels from actual timestamps (every 6h from first point + final). */}
           <g fontSize="10" fill="white" fillOpacity="0.6" fontFamily="system-ui" textAnchor="middle">
-            {verticalGrids.map((hour) => (
-              <text key={hour} x={paddingLeft + hour * 60} y={chartHeight - 4} dominantBaseline="alphabetic">
-                {hour === 24 ? '00' : hour.toString().padStart(2, '0')}
+            {labelIndices.map((index) => (
+              <text key={index} x={getX(index)} y={chartHeight - 4} dominantBaseline="alphabetic">
+                {formatHour(next24Hours[index].time)}
               </text>
             ))}
           </g>

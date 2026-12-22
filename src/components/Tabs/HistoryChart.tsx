@@ -29,6 +29,26 @@ const smoothPath = (points: { x: number; y: number }[]): string => {
   return path;
 };
 
+// Contiguous runs of indices where the value extractor is non-null. Nulls break
+// the line/band into segments (gaps) instead of plotting 0.
+const segments = (
+  n: number,
+  valueOf: (i: number) => number | null
+): number[][] => {
+  const runs: number[][] = [];
+  let cur: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (valueOf(i) !== null) {
+      cur.push(i);
+    } else {
+      if (cur.length) runs.push(cur);
+      cur = [];
+    }
+  }
+  if (cur.length) runs.push(cur);
+  return runs;
+};
+
 export const HistoryChart = ({ points, unit, lang, mode, showRh }: HistoryChartProps) => {
   const n = points.length;
   if (n === 0) return null;
@@ -44,9 +64,9 @@ export const HistoryChart = ({ points, unit, lang, mode, showRh }: HistoryChartP
   const rainBarMaxHeight = 30;
   const xLabelY = 278;
 
-  const allTemps = points.flatMap((p) => [p.tempMax, p.tempMean, p.tempMin]);
-  const tempMin = Math.min(...allTemps);
-  const tempMax = Math.max(...allTemps);
+  const allTemps = points.flatMap((p) => [p.tempMax, p.tempMean, p.tempMin]).filter((v): v is number => v !== null);
+  const tempMin = allTemps.length ? Math.min(...allTemps) : 0;
+  const tempMax = allTemps.length ? Math.max(...allTemps) : 0;
   const span = tempMax - tempMin || 1;
   const pad = span * 0.1;
   const tMin = tempMin - pad;
@@ -60,12 +80,23 @@ export const HistoryChart = ({ points, unit, lang, mode, showRh }: HistoryChartP
 
   const tempAxisValues = [tempMin, (tempMin + tempMax) / 2, tempMax].map((v) => Math.round(convertTemp(v, unit))) as unknown as readonly number[];
 
-  const maxPts = points.map((p, i) => ({ x: getX(i), y: getY(p.tempMax) }));
-  const minPts = points.map((p, i) => ({ x: getX(i), y: getY(p.tempMin) }));
-  const meanPts = points.map((p, i) => ({ x: getX(i), y: getY(p.tempMean) }));
-  const rhPts = points.map((p, i) => ({ x: getX(i), y: getRhY(p.rhMean) }));
+  const maxPts = points.map((p, i) => ({ x: getX(i), y: getY(p.tempMax ?? 0), valid: p.tempMax !== null, i }));
+  const minPts = points.map((p, i) => ({ x: getX(i), y: getY(p.tempMin ?? 0), valid: p.tempMin !== null, i }));
+  const meanPts = points.map((p, i) => ({ x: getX(i), y: getY(p.tempMean ?? 0), valid: p.tempMean !== null, i }));
+  const rhPts = points.map((p, i) => ({ x: getX(i), y: getRhY(p.rhMean ?? 0), valid: p.rhMean !== null, i }));
 
-  const maxPrecip = Math.max(0, ...points.map((p) => p.precip));
+  const maxSegments = segments(n, (i) => points[i].tempMax);
+  const minSegments = segments(n, (i) => points[i].tempMin);
+  const meanSegments = segments(n, (i) => points[i].tempMean);
+  const rhSegments = segments(n, (i) => points[i].rhMean);
+  // Band segments: only where both high and low are present.
+  const bandSegments = segments(n, (i) => {
+    const tmax = points[i].tempMax;
+    const tmin = points[i].tempMin;
+    return tmax !== null && tmin !== null ? tmax : null;
+  });
+
+  const maxPrecip = Math.max(0, ...points.filter((p) => p.precip !== null).map((p) => p.precip!));
 
   // Sparse x-axis labels: never overlapping, always show first and last.
   const maxLabels = mode === 'monthly' ? 12 : 8;
@@ -87,6 +118,32 @@ export const HistoryChart = ({ points, unit, lang, mode, showRh }: HistoryChartP
     return mode === 'monthly'
       ? date.toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-US', { month: 'short', year: '2-digit' })
       : date.toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-US', { month: 'short', day: 'numeric' });
+  };
+
+  // Draw a smoothed line over a contiguous segment of valid points.
+  const segmentLine = (seg: number[], pts: { x: number; y: number; valid: boolean; i: number }[]) => {
+    if (seg.length === 0) return null;
+    const slice = seg.map((i) => pts[i]);
+    if (seg.length === 1) return null; // single point handled by the dots layer
+    return <path key={seg.join(',')} d={smoothPath(slice)} fill="none" strokeLinecap="round" strokeLinejoin="round" />;
+  };
+
+  // Band fill for a contiguous segment: smoothed top left→right, then smoothed
+  // bottom right→left so the fill matches the border strokes.
+  const segmentBand = (seg: number[]) => {
+    const top = seg.map((i) => ({ x: getX(i), y: getY(points[i].tempMax!) }));
+    const bottom = seg.map((i) => ({ x: getX(i), y: getY(points[i].tempMin!) }));
+    const topPath = smoothPath(top);
+    const revBottom = [...bottom].reverse();
+    const bottomPath = smoothPath(revBottom);
+    // top ends at rightmost max; connect to rightmost min, then bottom curve
+    // right→left, then close back to leftmost max.
+    const d =
+      topPath +
+      ` L ${revBottom[0].x} ${revBottom[0].y} ` +
+      bottomPath.slice(2) +
+      ` L ${top[0].x} ${top[0].y} Z`;
+    return <path key={seg.join(',')} d={d} fill="url(#historyRangeGrad)" stroke="none" />;
   };
 
   return (
@@ -150,11 +207,11 @@ export const HistoryChart = ({ points, unit, lang, mode, showRh }: HistoryChartP
           </g>
         )}
 
-        {/* Rainfall bars at the bottom (cyan, metric mm) */}
+        {/* Rainfall bars at the bottom (cyan, metric mm). Skip null/zero. */}
         {maxPrecip > 0 && (
           <g>
             {points.map((p, i) => {
-              if (p.precip <= 0) return null;
+              if (p.precip == null || p.precip <= 0) return null;
               const x = getX(i);
               const barWidth = Math.max(4, ((chartWidth - paddingLeft - paddingRight) / Math.max(n - 1, 1)) * 0.6);
               const height = (p.precip / maxPrecip) * rainBarMaxHeight;
@@ -174,62 +231,37 @@ export const HistoryChart = ({ points, unit, lang, mode, showRh }: HistoryChartP
           </g>
         )}
 
-        {/* High-low band: gold edge = max, blue edge = min, gradient fill between.
-             Min points are reversed so the path is one simple polygon around the mean
-             (max curve left→right, then min curve right→left) instead of self-intersecting wedges. */}
-        <path
-          d={`M ${maxPts.map((p) => `${p.x} ${p.y}`).join(' L ')} L ${minPts.slice().reverse().map((p) => `${p.x} ${p.y}`).join(' L ')} Z`}
-          fill="url(#historyRangeGrad)"
-          stroke="none"
-        />
-        <path
-          d={smoothPath(maxPts)}
-          fill="none"
-          stroke="#ffd97a"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <path
-          d={smoothPath(minPts)}
-          fill="none"
-          stroke="#8fd8f2"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
+        {/* High-low band: smoothed top + reversed smoothed bottom, per contiguous segment. */}
+        {bandSegments.map((seg) => segmentBand(seg))}
+        {maxSegments.map((seg) => segmentLine(seg, maxPts))}
+        {minSegments.map((seg) => segmentLine(seg, minPts))}
 
-        {/* Daily mean temperature: white smoothed line with dots */}
-        <path
-          d={smoothPath(meanPts)}
-          fill="none"
-          stroke="white"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          filter="drop-shadow(0 0 4px rgba(255, 255, 255, 0.35))"
-        />
+        {/* Daily mean temperature: white smoothed line with dots (gaps at nulls). */}
+        {meanSegments.map((seg) => segmentLine(seg, meanPts))}
         <g>
-          {meanPts.map((p, i) => (
-            <circle key={i} cx={p.x} cy={p.y} r={3} fill="white" stroke="none" />
+          {meanPts.filter((p) => p.valid).map((p) => (
+            <circle key={p.i} cx={p.x} cy={p.y} r={3} fill="white" stroke="none" />
           ))}
         </g>
 
-        {/* Relative humidity daily mean: mint dashed line on the right axis */}
+        {/* Relative humidity daily mean: mint dashed line on the right axis (gaps at nulls). */}
         {showRh && (
           <>
-            <path
-              d={smoothPath(rhPts)}
-              fill="none"
-              stroke="#7fe8c9"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeDasharray="5 4"
-            />
+            {rhSegments.map((seg) => (
+              <path
+                key={seg.join(',')}
+                d={smoothPath(seg.map((i) => rhPts[i]))}
+                fill="none"
+                stroke="#7fe8c9"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeDasharray="5 4"
+              />
+            ))}
             <g>
-              {rhPts.map((p, i) => (
-                <circle key={i} cx={p.x} cy={p.y} r={2.5} fill="#7fe8c9" stroke="none" />
+              {rhPts.filter((p) => p.valid).map((p) => (
+                <circle key={p.i} cx={p.x} cy={p.y} r={2.5} fill="#7fe8c9" stroke="none" />
               ))}
             </g>
           </>

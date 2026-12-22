@@ -62,6 +62,7 @@ export interface Translations {
     load: string;
     loading: string;
     errorFetch: string;
+    coverage: string;
     errors: {
       invalidRange: string;
       futureEnd: string;
@@ -212,6 +213,7 @@ export const translations: Record<Language, Translations> = {
       load: 'Load',
       loading: 'Loading history data…',
       errorFetch: 'Failed to load history data. Please try again.',
+      coverage: 'Data for {covered} of {total} days',
       errors: {
         invalidRange: 'Start date must be before or equal to end date.',
         futureEnd: 'End date cannot be in the future.',
@@ -360,6 +362,7 @@ export const translations: Record<Language, Translations> = {
       load: '加载',
       loading: '正在加载历史数据…',
       errorFetch: '加载历史数据失败，请重试。',
+      coverage: '共 {total} 天，{covered} 天有数据',
       errors: {
         invalidRange: '开始日期必须早于或等于结束日期。',
         futureEnd: '结束日期不能是未来日期。',

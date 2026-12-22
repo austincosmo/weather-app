@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PastDaysResponse } from '../../services/weatherService';
 import { getPastDaysData } from '../../services/weatherService';
 import { WeatherIcon } from '../WeatherIcon';
@@ -27,6 +27,20 @@ const convertTemp = (c: number, unit: 'celsius' | 'fahrenheit') =>
   unit === 'fahrenheit' ? c * 9 / 5 + 32 : c;
 
 const unitSymbol = (unit: 'celsius' | 'fahrenheit') => (unit === 'fahrenheit' ? 'F' : 'C');
+
+// Module-level cache per lat/lon so tab switches don't refetch the same location.
+const pastCache = new Map<string, { data: PastDaysResponse; ts: number }>();
+const PAST_CACHE_TTL = 5 * 60 * 1000;
+
+const cachedPast = (key: string): PastDaysResponse | null => {
+  const entry = pastCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.ts > PAST_CACHE_TTL) {
+    pastCache.delete(key);
+    return null;
+  }
+  return entry.data;
+};
 
 // Catmull-Rom spline through evenly spaced points.
 const smoothPath = (points: { x: number; y: number }[]): string => {
@@ -172,17 +186,45 @@ export const PastTenDays = ({ lat, lon, unit, lang, activeTab, t }: PastTenDaysP
   const [error, setError] = useState<string | null>(null);
   const [errorDismissed, setErrorDismissed] = useState(false);
 
+  // Request-id / AbortController guard: only the most recent load may update
+  // state; a tab switch aborts in-flight requests and stale responses are ignored.
+  const requestIdRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+
   const load = useCallback(async () => {
+    // Reset dismissal on each load so a fresh failure can surface.
+    setErrorDismissed(false);
     setLoading(true);
+
+    if (abortRef.current) abortRef.current.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const requestId = ++requestIdRef.current;
+
+    const cacheKey = `${lat},${lon}`;
+    const cached = cachedPast(cacheKey);
+    if (cached) {
+      if (requestId !== requestIdRef.current) return;
+      setData(cached);
+      setLoading(false);
+      return;
+    }
+
     try {
       setError(null);
       // Always fetch Celsius from the API and convert once in the component for display.
       // Fetching with `unit` and converting again would double-convert Fahrenheit values.
-      setData(await getPastDaysData(lat, lon, 'celsius'));
+      const json = await getPastDaysData(lat, lon, 'celsius');
+      if (requestId !== requestIdRef.current) return;
+      if (controller.signal.aborted) return;
+      pastCache.set(cacheKey, { data: json, ts: Date.now() });
+      setData(json);
     } catch {
+      if (requestId !== requestIdRef.current) return;
+      if (controller.signal.aborted) return;
       setError(t.error);
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) setLoading(false);
     }
   }, [lat, lon, t.error]);
 
@@ -208,7 +250,11 @@ export const PastTenDays = ({ lat, lon, unit, lang, activeTab, t }: PastTenDaysP
   const todayEntry = entries.length ? entries[entries.length - 1] : null;
   const pastRows = todayEntry ? entries.filter((e) => e.date < todayEntry.date).slice(0, 10) : [];
 
+  // Include today in the scale min/max so the today bar is never out of range.
   const allPastTemps = pastRows.flatMap((d) => [d.maxTemp, d.minTemp]);
+  if (todayEntry) {
+    allPastTemps.push(todayEntry.minTemp, todayEntry.maxTemp);
+  }
   const pastMin = allPastTemps.length ? Math.min(...allPastTemps) : 0;
   const pastMax = allPastTemps.length ? Math.max(...allPastTemps) : 0;
   const pastSpan = pastMax - pastMin || 1;
@@ -219,7 +265,11 @@ export const PastTenDays = ({ lat, lon, unit, lang, activeTab, t }: PastTenDaysP
     start = Math.min(Math.max(start, 0), 100);
     end = Math.min(Math.max(end, 0), 100);
     if (end < start) end = start;
-    return { start, end, width: end - start };
+    let width = end - start;
+    // Clamp so marginLeft + width never exceeds 100%.
+    if (start + width > 100) width = 100 - start;
+    if (width < 0) width = 0;
+    return { start, width };
   };
 
   const trendPoints: TrendPoint[] = [...pastRows];

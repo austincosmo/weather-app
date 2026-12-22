@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import type { TemperatureUnit, WeatherData, LocationData } from './services/weatherService';
 import { getCurrentLocation, getWeatherData, getWeatherDescription, getAQICategory } from './services/weatherService';
+import { storage, isValidCoordinate, isValidLatitude, isValidLongitude } from './utils/storage';
 import { HourlyForecast } from './components/HourlyForecast';
 import { DailyForecast } from './components/DailyForecast';
 import { Loading } from './components/Loading';
@@ -27,11 +28,13 @@ interface SelectedLocation {
 
 const getStoredLocation = (): SelectedLocation => {
   try {
-    const saved = localStorage.getItem(STORAGE_KEYS.location);
-    if (saved) {
-      const location = JSON.parse(saved) as SelectedLocation;
-      if (Number.isFinite(location.latitude) && Number.isFinite(location.longitude) && (typeof location.name === 'string' || location.name === null)) return location;
-    }
+    const location = storage.get<SelectedLocation | null>(STORAGE_KEYS.location, null);
+    if (
+      location &&
+      isValidCoordinate(location.latitude, location.longitude) &&
+      (typeof location.name === 'string' || location.name === null)
+    )
+      return location;
   } catch { /* Use the default location when storage is unavailable or invalid. */ }
   return { ...DEFAULT_LOCATION, name: null };
 };
@@ -40,14 +43,22 @@ const parseUrlParams = (): { lat?: number; lon?: number; city?: string; lang?: L
   const params = new URLSearchParams(window.location.search);
   const latRaw = params.get('lat');
   const lonRaw = params.get('lon');
-  const lat = latRaw !== null && latRaw.trim() !== '' ? Number(latRaw) : NaN;
-  const lon = lonRaw !== null && lonRaw.trim() !== '' ? Number(lonRaw) : NaN;
+  let lat: number | undefined;
+  let lon: number | undefined;
+  if (latRaw !== null && latRaw.trim() !== '') {
+    const n = Number(latRaw);
+    if (Number.isFinite(n) && isValidLatitude(n)) lat = n;
+  }
+  if (lonRaw !== null && lonRaw.trim() !== '') {
+    const n = Number(lonRaw);
+    if (Number.isFinite(n) && isValidLongitude(n)) lon = n;
+  }
   const cityRaw = params.get('city')?.trim().slice(0, 200);
   const langRaw = params.get('lang');
   const unitRaw = params.get('unit');
   return {
-    lat: Number.isFinite(lat) && lat >= -90 && lat <= 90 ? lat : undefined,
-    lon: Number.isFinite(lon) && lon >= -180 && lon <= 180 ? lon : undefined,
+    lat,
+    lon,
     city: cityRaw ? cityRaw : undefined,
     lang: langRaw === 'en' || langRaw === 'zh' ? langRaw : undefined,
     unit: unitRaw === 'celsius' || unitRaw === 'fahrenheit' ? unitRaw : undefined,
@@ -56,8 +67,9 @@ const parseUrlParams = (): { lat?: number; lon?: number; city?: string; lang?: L
 
 const updateUrl = (location: SelectedLocation, lang: Language, unit: TemperatureUnit) => {
   const params = new URLSearchParams();
-  params.set('lat', location.latitude.toString());
-  params.set('lon', location.longitude.toString());
+  // Round to 2 decimals in the URL only; full precision stays in state/storage.
+  params.set('lat', location.latitude.toFixed(2));
+  params.set('lon', location.longitude.toFixed(2));
   if (location.name) params.set('city', location.name);
   params.set('lang', lang);
   params.set('unit', unit);
@@ -78,15 +90,35 @@ function App() {
   const [weatherData, setWeatherData] = useState<WeatherData | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [fetching, setFetching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [errorDismissed, setErrorDismissed] = useState(false);
   const [location, setLocation] = useState<SelectedLocation>(initialLocation);
-  const [lang, setLang] = useState<Language>(() => urlParams.lang ?? (localStorage.getItem(STORAGE_KEYS.language) === 'zh' ? 'zh' : 'en'));
-  const [temperatureUnit, setTemperatureUnit] = useState<TemperatureUnit>(() => urlParams.unit ?? (localStorage.getItem(STORAGE_KEYS.unit) === 'fahrenheit' ? 'fahrenheit' : 'celsius'));
+  const [lang, setLang] = useState<Language>(() => urlParams.lang ?? ((storage.get(STORAGE_KEYS.language, 'en') as string) === 'zh' ? 'zh' : 'en'));
+  const [temperatureUnit, setTemperatureUnit] = useState<TemperatureUnit>(() => urlParams.unit ?? ((storage.get(STORAGE_KEYS.unit, 'celsius') as string) === 'fahrenheit' ? 'fahrenheit' : 'celsius'));
   const [activeTab, setActiveTab] = useState<TabId>('forecast');
   const city = location.name ?? (lang === 'zh' ? '圣何塞' : 'San Jose');
   const [photoShown, setPhotoShown] = useState(true);
+  const [copiedAt, setCopiedAt] = useState<number | null>(null);
+
+  // Format a location-local ISO time (HH:mm) without applying the browser's
+  // timezone offset via new Date(...).toLocaleTimeString.
+  const formatApiTime = (timeString: string) => {
+    const match = /T(\d{2}):(\d{2})/.exec(timeString);
+    if (!match) return timeString;
+    const hour = Number(match[1]);
+    const minute = Number(match[2]);
+    if (lang === 'zh') return `${hour}:${String(minute).padStart(2, '0')}`;
+    return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour >= 12 ? 'PM' : 'AM'}`;
+  };
+
+  // Clear the inline "copied" feedback after 2 seconds.
+  useEffect(() => {
+    if (!copiedAt) return;
+    const timer = setTimeout(() => setCopiedAt(null), 2000);
+    return () => clearTimeout(timer);
+  }, [copiedAt]);
 
   const t: Translations = translations[lang];
   const fetchFailedMessage = useRef(t.errors.fetchFailed);
@@ -96,21 +128,51 @@ function App() {
   const overlay = weatherData?.current ? weatherOverlay(weatherData.current.weather_code) : 'none';
   const isClearNight = weatherData?.current ? weatherData.current.weather_code === 0 && weatherData.current.is_day === 0 : false;
 
+  // Request-id / AbortController guard: only the most recent fetch may update
+  // state. New location/unit changes abort in-flight requests, and stale
+  // responses are ignored.
+  const requestIdRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+  // Tracks whether we have ever successfully loaded data, so a city/unit change
+  // shows a loading indicator without blanking old data (no need to read
+  // weatherData here, which would break the callback's dependency array).
+  const loadedRef = useRef(false);
+
   const fetchWeather = useCallback(async (latitude: number, longitude: number, unit: TemperatureUnit, isRefresh = false) => {
+    // Abort any in-flight request for the previous location/unit.
+    if (abortRef.current) abortRef.current.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const requestId = ++requestIdRef.current;
+
+    const initialLoad = !loadedRef.current;
+    if (isRefresh) {
+      setRefreshing(true);
+    } else if (!initialLoad) {
+      setFetching(true);
+    } else {
+      setLoading(true);
+    }
+    setError(null);
+
     try {
-      if (isRefresh) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
-      }
+      const data = await getWeatherData(latitude, longitude, unit, controller.signal);
+      // Ignore stale responses (a newer request started while this was in flight).
+      if (requestId !== requestIdRef.current) return;
+      loadedRef.current = true;
+      setWeatherData(data);
       setError(null);
-      setErrorDismissed(false);
-      setWeatherData(await getWeatherData(latitude, longitude, unit));
     } catch {
+      if (requestId !== requestIdRef.current) return;
+      if (controller.signal.aborted) return;
+      // Keep old data + show banner on failure.
       setError(fetchFailedMessage.current);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+        setFetching(false);
+      }
     }
   }, []);
 
@@ -125,9 +187,13 @@ function App() {
     return () => clearTimeout(timer);
   }, [locationError]);
 
-  useEffect(() => { localStorage.setItem(STORAGE_KEYS.location, JSON.stringify(location)); updateUrl(location, lang, temperatureUnit); }, [location, lang, temperatureUnit]);
-  useEffect(() => { localStorage.setItem(STORAGE_KEYS.language, lang); updateUrl(location, lang, temperatureUnit); }, [lang, location, temperatureUnit]);
-  useEffect(() => { localStorage.setItem(STORAGE_KEYS.unit, temperatureUnit); updateUrl(location, lang, temperatureUnit); }, [temperatureUnit, location, lang]);
+  // Persist location/language/unit and keep the URL in sync (single effect).
+  useEffect(() => {
+    storage.set(STORAGE_KEYS.location, location);
+    storage.set(STORAGE_KEYS.language, lang);
+    storage.set(STORAGE_KEYS.unit, temperatureUnit);
+    updateUrl(location, lang, temperatureUnit);
+  }, [location, lang, temperatureUnit]);
 
   const handleLocationSelect = (latitude: number, longitude: number, cityName: string) => {
     setLocationError(null);
@@ -157,15 +223,9 @@ function App() {
   const handleShare = async () => {
     try {
       await navigator.clipboard.writeText(window.location.href);
-      alert(t.share.copied);
+      setCopiedAt(Date.now());
     } catch {
-      const textArea = document.createElement('textarea');
-      textArea.value = window.location.href;
-      document.body.appendChild(textArea);
-      textArea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textArea);
-      alert(t.share.copied);
+      // Clipboard unavailable; no alert()/execCommand fallback.
     }
   };
 
@@ -254,9 +314,6 @@ const formatPrecip = (mm: number): string => (mm < 10 ? mm.toFixed(1) : Math.rou
               }}
             />
           ))}
-          <style dangerouslySetInnerHTML={{ __html: `
-            @keyframes twinkle { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
-          `}} />
         </div>
       )}
 
@@ -305,6 +362,7 @@ const formatPrecip = (mm: number): string => (mm < 10 ? mm.toFixed(1) : Math.rou
                   <line x1="12" y1="2" x2="12" y2="15" />
                 </svg>
               </button>
+              {copiedAt && <span className="text-green-400 text-xs whitespace-nowrap">{t.share.copied}</span>}
               <button onClick={handleRefresh} className="glass-btn w-[44px] h-[44px] flex items-center justify-center" disabled={refreshing} aria-label="Refresh">
                 {refreshing ? <span className="animate-spin">⟳</span> : '⟳'}
               </button>
@@ -324,10 +382,10 @@ const formatPrecip = (mm: number): string => (mm < 10 ? mm.toFixed(1) : Math.rou
                 </button>
               </div>
             )}
-            {(error || refreshing) && weatherData && (!errorDismissed || refreshing) && (
+            {(error || refreshing || fetching) && weatherData && (!errorDismissed || refreshing || fetching) && (
               <p role="alert" className="mb-6 rounded-3xl bg-yellow-500/20 px-4 py-3 text-yellow-200 text-sm flex items-center justify-between gap-3">
                 <span className="flex items-center gap-2 flex-1 text-center">
-                  {refreshing && <span className="animate-spin">⟳</span>}
+                  {(refreshing || fetching) && <span className="animate-spin">⟳</span>}
                   {error && !errorDismissed ? error : t.loading.subtitle}
                 </span>
                 {error && !errorDismissed && (
@@ -406,9 +464,9 @@ const formatPrecip = (mm: number): string => (mm < 10 ? mm.toFixed(1) : Math.rou
                   ) : null}
                   <BentoTile
                     label={t.sunrise}
-                    value={new Date(weatherData.daily.sunrise[0]).toLocaleTimeString(lang === 'zh' ? 'zh-CN' : 'en-US', { hour: 'numeric', minute: '2-digit' })}
+                    value={formatApiTime(weatherData.daily.sunrise[0])}
                     unit=""
-                    sub={`${t.sunset} ${new Date(weatherData.daily.sunset[0]).toLocaleTimeString(lang === 'zh' ? 'zh-CN' : 'en-US', { hour: 'numeric', minute: '2-digit' })}`}
+                    sub={`${t.sunset} ${formatApiTime(weatherData.daily.sunset[0])}`}
                     valueClassName="text-white"
                     subLarge
                   />

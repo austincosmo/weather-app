@@ -23,12 +23,13 @@ A beautiful, modern weather forecast application built with React, TypeScript, T
 - **Styling**: Tailwind CSS with custom glassmorphism effects
 - **Package Manager**: pnpm
 - **Weather API**: [Open-Meteo](https://open-meteo.com/) forecast + ERA5 archive APIs - free, no key
-- **Geocoding**: OpenStreetMap Nominatim API
+- **Geocoding**: Open-Meteo Geocoding API (autocomplete); Nominatim only for single reverse-geocode lookups ("my location")
 
 ## Installation 📦
 
 1. Clone the repository:
 ```bash
+git clone <repository-url>
 cd weather-app
 ```
 
@@ -60,16 +61,30 @@ pnpm run dev
 weather-app/
 ├── src/
 │   ├── components/
-│   │   ├── CurrentWeather.tsx    # Current weather display
-│   │   ├── HourlyForecast.tsx    # 24-hour forecast
+│   │   ├── HourlyForecast.tsx    # 24-hour forecast chart
 │   │   ├── DailyForecast.tsx     # 7-day forecast
+│   │   ├── LocationSearch.tsx    # City autocomplete (Open-Meteo geocoding)
+│   │   ├── WeatherIcon.tsx       # Animated condition icons
+│   │   ├── CityPhoto.tsx         # City photo card
 │   │   ├── Loading.tsx           # Loading state component
 │   │   └── ErrorDisplay.tsx      # Error handling component
+│   ├── components/Tabs/
+│   │   ├── TabBar.tsx            # Forecast / Past 10 Days / History tabs
+│   │   ├── PastTenDays.tsx       # Past 10 days observed weather
+│   │   ├── HistoryTab.tsx        # ERA5 archive history
+│   │   └── HistoryChart.tsx      # History chart
 │   ├── services/
 │   │   └── weatherService.ts     # API integration & utilities
+│   ├── utils/
+│   │   ├── calendar.ts           # Calendar date helpers
+│   │   └── storage.ts            # Safe localStorage wrapper + coordinate validator
+│   ├── i18n/
+│   │   └── translations.ts       # EN / 中文 strings
 │   ├── App.tsx                   # Main application component
 │   ├── main.tsx                  # Application entry point
 │   └── index.css                 # Global styles & Tailwind config
+├── functions/
+│   └── city-photo.js             # Cloudflare city-photo proxy
 ├── index.html
 ├── tailwind.config.js
 ├── postcss.config.js
@@ -148,10 +163,10 @@ Custom CSS classes are defined in `src/index.css`:
 
 ## Privacy 🔒
 
-- Location data is only used to fetch weather information
-- No data is stored or transmitted to third parties
-- All API calls are made directly to Open-Meteo and OpenStreetMap
-- No cookies or tracking
+- Coordinates are sent to Open-Meteo (weather data), Open-Meteo/Nominatim (geocoding) and Wikimedia (city photos) solely to fetch data; nothing is tied to an account.
+- Preferences (language, temperature unit, last location) are stored in your browser's localStorage only; they are never transmitted.
+- No accounts, no cookies, no tracking or analytics.
+- Shared links contain only rounded coordinates (2 decimals), language and unit — no precise location is exposed in the URL.
 
 ## License 📄
 

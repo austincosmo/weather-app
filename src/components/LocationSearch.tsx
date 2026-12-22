@@ -1,10 +1,22 @@
 import { useEffect, useState } from 'react';
 import type { Translations, Language } from '../i18n/translations';
 
-interface NominatimLocation {
-  lat: string;
-  lon: string;
-  display_name: string;
+interface GeocodingResult {
+  id: number;
+  name: string;
+  admin1?: string;
+  country?: string;
+  latitude: number;
+  longitude: number;
+}
+
+interface Suggestion {
+  name: string;
+  admin1: string | undefined;
+  country: string | undefined;
+  lat: number;
+  lon: number;
+  displayName: string;
 }
 
 interface LocationSearchProps {
@@ -14,13 +26,16 @@ interface LocationSearchProps {
   lang: Language;
 }
 
+const GEOCODING_BASE = 'https://geocoding-api.open-meteo.com/v1/search';
+
 export const LocationSearch = ({ onLocationSelect, onCurrentLocation, t, lang }: LocationSearchProps) => {
   const [query, setQuery] = useState('');
-  const [suggestions, setSuggestions] = useState<NominatimLocation[]>([]);
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
 
   useEffect(() => {
     const trimmedQuery = query.trim();
-    if (!trimmedQuery) {
+    // Min 2 characters; clear stale suggestions on every query change.
+    if (trimmedQuery.length < 2) {
       setSuggestions([]);
       return;
     }
@@ -29,11 +44,27 @@ export const LocationSearch = ({ onLocationSelect, onCurrentLocation, t, lang }:
     const timeout = window.setTimeout(async () => {
       try {
         const response = await fetch(
-          `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(trimmedQuery)}&format=json&limit=5&accept-language=${lang}`,
+          `${GEOCODING_BASE}?${new URLSearchParams({
+            name: trimmedQuery,
+            count: '8',
+            language: lang,
+            format: 'json',
+          })}`,
           { signal: controller.signal }
         );
         if (!response.ok) throw new Error('Search request failed');
-        setSuggestions(await response.json());
+        const data = await response.json();
+        const results: GeocodingResult[] = data?.results ?? [];
+        setSuggestions(
+          results.map((r) => ({
+            name: r.name,
+            admin1: r.admin1,
+            country: r.country,
+            lat: r.latitude,
+            lon: r.longitude,
+            displayName: [r.name, r.admin1, r.country].filter(Boolean).join(', '),
+          }))
+        );
       } catch (error) {
         if (!(error instanceof DOMException && error.name === 'AbortError')) {
           console.error('Error searching for city:', error);
@@ -48,8 +79,8 @@ export const LocationSearch = ({ onLocationSelect, onCurrentLocation, t, lang }:
     };
   }, [query, lang]);
 
-  const selectLocation = (location: NominatimLocation) => {
-    onLocationSelect(parseFloat(location.lat), parseFloat(location.lon), location.display_name);
+  const selectLocation = (location: Suggestion) => {
+    onLocationSelect(location.lat, location.lon, location.displayName);
     setQuery('');
     setSuggestions([]);
   };
@@ -79,7 +110,7 @@ export const LocationSearch = ({ onLocationSelect, onCurrentLocation, t, lang }:
                     onClick={() => selectLocation(location)}
                     className="w-full px-4 py-3 text-left text-sm text-white/95 hover:bg-sky-500/30 focus:bg-sky-500/30 transition-colors"
                   >
-                    {location.display_name}
+                    {location.displayName}
                   </button>
                 </li>
               ))}

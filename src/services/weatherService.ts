@@ -66,14 +66,14 @@ export interface PastDaysResponse {
 
 export interface ArchiveDay {
   date: string;
-  tempMax: number;
-  tempMean: number;
-  tempMin: number;
-  rhMax: number;
-  rhMean: number;
-  rhMin: number;
-  precip: number;
-  windMax: number;
+  tempMax: number | null;
+  tempMean: number | null;
+  tempMin: number | null;
+  rhMax: number | null;
+  rhMean: number | null;
+  rhMin: number | null;
+  precip: number | null;
+  windMax: number | null;
 }
 
 export interface ArchiveResponse {
@@ -96,7 +96,8 @@ export interface ArchiveResponse {
 export const getWeatherData = async (
   latitude: number,
   longitude: number,
-  temperatureUnit: TemperatureUnit = 'celsius'
+  temperatureUnit: TemperatureUnit = 'celsius',
+  signal?: AbortSignal
 ): Promise<WeatherData> => {
   const params = new URLSearchParams({
     latitude: latitude.toString(),
@@ -134,30 +135,35 @@ export const getWeatherData = async (
     wind_speed_unit: temperatureUnit === 'fahrenheit' ? 'mph' : 'kmh',
   });
 
-  const response = await fetch(`${WEATHER_API_BASE}?${params}`);
-  
-  if (!response.ok) {
+  const aqiParams = new URLSearchParams({
+    latitude: latitude.toString(),
+    longitude: longitude.toString(),
+    current: ['us_aqi', 'pm2_5'].join(','),
+    timezone: 'auto',
+  });
+
+  // Forecast + air quality in parallel; AQI failure must not fail the whole load.
+  const [weatherResp, aqiResp] = await Promise.allSettled([
+    fetch(`${WEATHER_API_BASE}?${params}`, { signal }),
+    fetch(`${AIR_QUALITY_API_BASE}?${aqiParams}`, { signal }),
+  ]);
+
+  if (weatherResp.status === 'rejected') throw weatherResp.reason;
+  const weatherResponse = weatherResp.value;
+  if (!weatherResponse.ok) {
     throw new Error('Failed to fetch weather data');
   }
 
-  const weatherData = await response.json();
+  const weatherData = await weatherResponse.json();
 
-  // Fetch air quality data (non-blocking)
-  try {
-    const aqiParams = new URLSearchParams({
-      latitude: latitude.toString(),
-      longitude: longitude.toString(),
-      current: ['us_aqi', 'pm2_5'].join(','),
-      timezone: 'auto',
-    });
-    const aqiResponse = await fetch(`${AIR_QUALITY_API_BASE}?${aqiParams}`);
+  // AQI failure does not fail the load; AQI tile shows unavailable state.
+  if (aqiResp.status === 'fulfilled') {
+    const aqiResponse = aqiResp.value;
     if (aqiResponse.ok) {
       const aqiData = await aqiResponse.json();
       weatherData.current.us_aqi = aqiData.current?.us_aqi;
       weatherData.current.pm2_5 = aqiData.current?.pm2_5;
     }
-  } catch {
-    // Silently ignore AQI fetch failures
   }
 
   return weatherData;
@@ -229,14 +235,14 @@ export const parseArchiveDays = (data: ArchiveResponse): ArchiveDay[] => {
   for (let i = 0; i < count; i++) {
     days.push({
       date: daily.time[i],
-      tempMax: daily.temperature_2m_max[i] ?? 0,
-      tempMean: daily.temperature_2m_mean[i] ?? 0,
-      tempMin: daily.temperature_2m_min[i] ?? 0,
-      rhMax: daily.relative_humidity_2m_max[i] ?? 0,
-      rhMean: daily.relative_humidity_2m_mean[i] ?? 0,
-      rhMin: daily.relative_humidity_2m_min[i] ?? 0,
-      precip: daily.precipitation_sum[i] ?? 0,
-      windMax: daily.wind_speed_10m_max[i] ?? 0,
+      tempMax: daily.temperature_2m_max[i] ?? null,
+      tempMean: daily.temperature_2m_mean[i] ?? null,
+      tempMin: daily.temperature_2m_min[i] ?? null,
+      rhMax: daily.relative_humidity_2m_max[i] ?? null,
+      rhMean: daily.relative_humidity_2m_mean[i] ?? null,
+      rhMin: daily.relative_humidity_2m_min[i] ?? null,
+      precip: daily.precipitation_sum[i] ?? null,
+      windMax: daily.wind_speed_10m_max[i] ?? null,
     });
   }
   return days;

@@ -65,10 +65,15 @@ export const DailyForecast = ({ data, t, tDays, lang, temperatureUnit }: DailyFo
   };
 
   const formatTime = (timeString: string) => {
-    return new Date(timeString).toLocaleTimeString(lang === 'zh' ? 'zh-CN' : 'en-US', {
-      hour: 'numeric',
-      minute: '2-digit',
-    });
+    // Parse hour/minute straight from the ISO string; never
+    // new Date(timeString).toLocaleTimeString, which applies the browser's
+    // timezone offset to location-local times.
+    const match = /T(\d{2}):(\d{2})/.exec(timeString);
+    if (!match) return timeString;
+    const hour = Number(match[1]);
+    const minute = Number(match[2]);
+    if (lang === 'zh') return `${hour}:${String(minute).padStart(2, '0')}`;
+    return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour >= 12 ? 'PM' : 'AM'}`;
   };
 
   // Position/size the gradient range bar relative to the week's overall min/max
