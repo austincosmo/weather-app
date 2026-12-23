@@ -122,6 +122,9 @@ export const LocationSearch = ({ onLocationSelect, onCurrentLocation, t, lang }:
           const props = f?.properties ?? {};
           const coords = f?.geometry?.coordinates;
           if (!props.name || !Array.isArray(coords)) continue;
+          // Places only: drop POIs (hospitals, schools, parks...) whose names
+          // break photo lookup and aren't weather locations.
+          if (props.type && ['house', 'street', 'other'].includes(props.type)) continue;
           const displayName = [props.name, props.state, props.country].filter(Boolean).join(', ');
           if (seen.has(displayName)) continue;
           seen.add(displayName);
