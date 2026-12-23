@@ -52,8 +52,8 @@ describe('LocationSearch outside-click and keyboard handling', () => {
     fetchMock = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({
-          results: [
-            { id: 1, name: 'San Jose', admin1: 'California', country: 'US', latitude: 37.3382, longitude: -121.8863 },
+          features: [
+            { properties: { name: 'San Jose', state: 'California', country: 'US' }, geometry: { coordinates: [-121.8863, 37.3382] } },
           ],
         })
       )

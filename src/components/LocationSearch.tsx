@@ -27,6 +27,7 @@ interface LocationSearchProps {
 }
 
 const GEOCODING_BASE = 'https://geocoding-api.open-meteo.com/v1/search';
+const PHOTON_BASE = 'https://photon.komoot.io/api/';
 
 export const LocationSearch = ({ onLocationSelect, onCurrentLocation, t, lang }: LocationSearchProps) => {
   const [query, setQuery] = useState('');
@@ -105,31 +106,61 @@ export const LocationSearch = ({ onLocationSelect, onCurrentLocation, t, lang }:
 
     const controller = new AbortController();
     const timeout = window.setTimeout(async () => {
-      try {
+      // Photon (OSM) primary: far better Chinese county coverage than
+      // GeoNames (e.g. 金溪县 exists; no same-name village noise for 北京).
+      // No zh lang support, but Chinese names return correctly by default.
+      // Open-Meteo geocoding remains the fallback on error/empty.
+      const searchPhoton = async (): Promise<Suggestion[]> => {
+        const params = new URLSearchParams({ q: trimmedQuery, limit: '8' });
+        if (lang === 'en') params.set('lang', 'en');
+        const response = await fetch(`${PHOTON_BASE}?${params}`, { signal: controller.signal });
+        if (!response.ok) throw new Error('Photon search failed');
+        const data = await response.json();
+        const seen = new Set<string>();
+        const out: Suggestion[] = [];
+        for (const f of data?.features ?? []) {
+          const props = f?.properties ?? {};
+          const coords = f?.geometry?.coordinates;
+          if (!props.name || !Array.isArray(coords)) continue;
+          const displayName = [props.name, props.state, props.country].filter(Boolean).join(', ');
+          if (seen.has(displayName)) continue;
+          seen.add(displayName);
+          out.push({ name: props.name, admin1: props.state, country: props.country, lat: coords[1], lon: coords[0], displayName });
+        }
+        return out;
+      };
+      const searchOpenMeteo = async (): Promise<Suggestion[]> => {
         const response = await fetch(
           `${GEOCODING_BASE}?${new URLSearchParams({
             name: trimmedQuery,
             count: '8',
-            // CJK queries only match with zh; UI language otherwise
-            language: /[一-鿿]/.test(trimmedQuery) ? 'zh' : lang,
+            language: /[\u4e00-\u9fff]/.test(trimmedQuery) ? 'zh' : lang,
             format: 'json',
           })}`,
           { signal: controller.signal }
         );
         if (!response.ok) throw new Error('Search request failed');
         const data = await response.json();
-        if (controller.signal.aborted) return;
         const results: GeocodingResult[] = data?.results ?? [];
-        setSuggestions(
-          results.map((r) => ({
-            name: r.name,
-            admin1: r.admin1,
-            country: r.country,
-            lat: r.latitude,
-            lon: r.longitude,
-            displayName: [r.name, r.admin1, r.country].filter(Boolean).join(', '),
-          }))
-        );
+        return results.map((r) => ({
+          name: r.name,
+          admin1: r.admin1,
+          country: r.country,
+          lat: r.latitude,
+          lon: r.longitude,
+          displayName: [r.name, r.admin1, r.country].filter(Boolean).join(', '),
+        }));
+      };
+      try {
+        let results: Suggestion[] = [];
+        try {
+          results = await searchPhoton();
+        } catch (error) {
+          if (error instanceof DOMException && error.name === 'AbortError') throw error;
+        }
+        if (results.length === 0) results = await searchOpenMeteo();
+        if (controller.signal.aborted) return;
+        setSuggestions(results);
       } catch (error) {
         if (!(error instanceof DOMException && error.name === 'AbortError')) {
           console.error('Error searching for city:', error);
