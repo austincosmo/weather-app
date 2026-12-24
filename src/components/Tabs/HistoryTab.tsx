@@ -350,7 +350,9 @@ export const HistoryTab = ({ lat, lon, unit, lang, activeTab, today, city, t }: 
     return shouldAggregate ? monthlyAggregate(data) : data;
   }, [data, shouldAggregate, monthlyAggregate]);
 
-  const isMonthly = preset === 'last12months';
+  // Custom ranges over 180 days are aggregated monthly just like the
+  // 12-month preset, so the chart mode and labels say monthly (month-year).
+  const isMonthly = shouldAggregate;
 
   // Summary statistics (metric raw values, converted for display).
   // Nulls are excluded from averages, extremes, HDD/CDD. When a stat has no

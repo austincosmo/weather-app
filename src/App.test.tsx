@@ -145,4 +145,114 @@ describe('App', () => {
 
     vi.useRealTimers();
   });
+
+  // Item 3: refetch on tab visibility regain only when data is stale (>30 min).
+  it('refetches on visibility regain when data is stale, and not when fresh', async () => {
+    try {
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    } catch { /* jsdom already exposes visibilityState */ }
+
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-22T22:31:00Z')); // observation at 22:00 UTC is 31 minutes old
+
+    const forecastUrls: string[] = [];
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/air-quality')) {
+        return new Response(JSON.stringify({ current: { us_aqi: 1, pm2_5: 5 } }));
+      }
+      if (url.includes('/v1/forecast')) forecastUrls.push(url);
+      return new Response(JSON.stringify(weatherData));
+    });
+
+    render(<App />);
+    await act(async () => {
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    });
+    expect(screen.getByRole('heading', { name: 'San Jose' })).toBeTruthy();
+    const initial = forecastUrls.length;
+    expect(initial).toBeGreaterThanOrEqual(1);
+
+    document.dispatchEvent(new Event('visibilitychange'));
+    await act(async () => {
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+    expect(forecastUrls.length).toBe(initial + 1);
+
+    // Fresh data: move the clock back and let the `now` interval tick, then
+    // regaining visibility must not refetch.
+    vi.setSystemTime(new Date('2026-12-22T22:00:00Z'));
+    act(() => {
+      vi.advanceTimersByTime(61_000);
+    });
+    await act(async () => {
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    });
+    const afterRerender = forecastUrls.length;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await act(async () => {
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+    expect(forecastUrls.length).toBe(afterRerender);
+
+    vi.useRealTimers();
+  });
+
+  const mockMatchMedia = (matches: boolean) => {
+    const originalMatchMedia = window.matchMedia;
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      value: vi.fn(() => ({
+        matches,
+        media: '(prefers-reduced-motion: reduce)',
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+    return originalMatchMedia;
+  };
+
+  // Item 5: stars must not animate under prefers-reduced-motion: reduce.
+  it('does not animate stars when prefers-reduced-motion is set', async () => {
+    const originalMatchMedia = mockMatchMedia(true);
+    try {
+      const nightData = { ...weatherData, current: { ...weatherData.current, is_day: 0 } };
+      fetchMock.mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.includes('/air-quality')) return new Response(JSON.stringify({ current: { us_aqi: 1, pm2_5: 5 } }));
+        return new Response(JSON.stringify(nightData));
+      });
+      const { container } = render(<App />);
+      await act(async () => {
+        for (let i = 0; i < 5; i++) await Promise.resolve();
+      });
+      const stars = container.querySelectorAll('.star');
+      expect(stars.length).toBe(15);
+      for (const star of stars) expect((star as HTMLElement).style.animation).toBe('');
+    } finally {
+      Object.defineProperty(window, 'matchMedia', { writable: true, value: originalMatchMedia });
+    }
+  });
+
+  it('animates stars by default', async () => {
+    const originalMatchMedia = mockMatchMedia(false);
+    try {
+      const nightData = { ...weatherData, current: { ...weatherData.current, is_day: 0 } };
+      fetchMock.mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.includes('/air-quality')) return new Response(JSON.stringify({ current: { us_aqi: 1, pm2_5: 5 } }));
+        return new Response(JSON.stringify(nightData));
+      });
+      const { container } = render(<App />);
+      await act(async () => {
+        for (let i = 0; i < 5; i++) await Promise.resolve();
+      });
+      const stars = container.querySelectorAll('.star');
+      expect(stars.length).toBe(15);
+      for (const star of stars) expect((star as HTMLElement).style.animation).toContain('twinkle');
+    } finally {
+      Object.defineProperty(window, 'matchMedia', { writable: true, value: originalMatchMedia });
+    }
+  });
 });

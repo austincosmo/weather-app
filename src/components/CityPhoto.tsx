@@ -1,35 +1,6 @@
 import { useEffect, useState } from 'react';
 import { PHOTO_PROXY_BASE } from '../utils/env';
-
-/** Curated static photos in public/cities/ (Wikimedia Commons), served by
- *  whichever host serves the app (Phoenix or Amplify) so the Amplify
- *  deployment is standalone. Other cities fall back to the Phoenix proxy. */
-const STATIC_CITIES = new Set([
-  'shanghai', 'beijing', 'shenzhen', 'guangzhou', 'chengdu', 'hangzhou',
-  'xian', 'chongqing', 'wuhan', 'nanjing', 'hong-kong', 'taipei', 'tokyo',
-  'seoul', 'singapore', 'bangkok', 'london', 'paris', 'new-york',
-  'los-angeles', 'san-francisco', 'sydney',
-]);
-
-const citySlug = (city: string) =>
-  city.split(',')[0].trim().toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-
-
-/** Reverse-geocoded addresses can be very long ("Shenzheng Automotive
- *  Maintenance Tower, 42, Maling, ..., Shenzhen, Guangdong, 518000, China").
- *  Extract the city segment for photo lookup: a curated static city found
- *  anywhere in the address wins; otherwise a long/digit-bearing first
- *  segment falls back to the city position (3rd from end, postal removed). */
-const photoCityName = (city: string): string => {
-  const segments = city.split(',').map((x) => x.trim()).filter(Boolean);
-  for (const seg of segments) {
-    if (STATIC_CITIES.has(citySlug(seg))) return seg;
-  }
-  const first = segments[0] ?? city;
-  if (first.length <= 40 && !/\d/.test(first)) return city;
-  const noPostal = segments.filter((x) => !/^\d+$/.test(x));
-  return noPostal[Math.max(0, noPostal.length - 3)] ?? first;
-};
+import { photoCityName, citySlug, STATIC_CITIES } from '../utils/cityPhoto';
 
 interface CityPhotoProps {
   /** Display name, e.g. "Beijing, China" or "San Jose". */

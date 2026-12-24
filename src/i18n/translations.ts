@@ -120,6 +120,8 @@ export interface Translations {
     refresh: string;
     attribution: string;
     openMeteo: string;
+    geocoding: string;
+    photon: string;
     openStreetMap: string;
   };
   errors: {
@@ -284,6 +286,8 @@ export const translations: Record<Language, Translations> = {
       refresh: 'Refresh Data',
       attribution: 'Weather data by',
       openMeteo: 'Open-Meteo',
+      geocoding: 'Geocoding by',
+      photon: 'Photon (Komoot)',
       openStreetMap: 'OpenStreetMap contributors',
     },
     errors: {
@@ -446,6 +450,8 @@ export const translations: Record<Language, Translations> = {
       refresh: '刷新数据',
       attribution: '天气数据由',
       openMeteo: 'Open-Meteo',
+      geocoding: '地理编码由',
+      photon: 'Photon (Komoot)',
       openStreetMap: 'OpenStreetMap 贡献者',
     },
     errors: {

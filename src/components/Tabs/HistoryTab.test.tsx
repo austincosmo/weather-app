@@ -191,12 +191,13 @@ describe('HistoryTab (production behavior)', () => {
     fireEvent.change(screen.getByLabelText('End date'), { target: { value: '2026-07-01' } });
     fireEvent.click(screen.getByRole('button', { name: 'Load' }));
 
-    await waitFor(() => expect(screen.queryByText('Jan 1')).not.toBeNull());
+    await waitFor(() => expect(screen.queryByText('Jan 26')).not.toBeNull());
 
-    // 181 days > 180 → monthly aggregation. February has no temperatures, so
-    // its aggregates stay null and the chart axis must not invent a 0°C point
-    // (the bug made mean() of an empty array return 0).
+    // 181 days > 180 → monthly aggregation: chart labels are month-year
+    // ('Jan 26', 'Feb 26'), not month-day ('Jan 1', 'Feb 1'). February has no
+    // temperatures, so its aggregates stay null and the chart axis must not
+    // invent a 0°C point (the bug made mean() of an empty array return 0).
     expect(screen.queryByText('0°C')).toBeNull();
-    expect(screen.queryByText('Feb 1')).not.toBeNull();
+    expect(screen.queryByText('Feb 26')).not.toBeNull();
   });
 });

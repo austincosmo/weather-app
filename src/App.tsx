@@ -87,6 +87,10 @@ function App() {
   const city = location.name ?? (lang === 'zh' ? '圣何塞' : 'San Jose');
   const [photoShown, setPhotoShown] = useState(true);
   const [copiedAt, setCopiedAt] = useState<number | null>(null);
+  // Respect prefers-reduced-motion: the CSS media query cannot override the
+  // inline `animation` style, so gate it here too.
+  const prefersReducedMotion =
+    typeof matchMedia !== 'undefined' && Boolean(matchMedia('(prefers-reduced-motion: reduce)').matches);
 
   // Format a location-local ISO time (HH:mm) without applying the browser's
   // timezone offset via new Date(...).toLocaleTimeString.
@@ -199,6 +203,12 @@ function App() {
     fetchWeather(fetchCoords.latitude, fetchCoords.longitude, fetchCoords.name);
   }, [fetchWeather, fetchCoords]);
 
+  // Retry the requested city even while the last successful city is on screen.
+  const handleRefresh = useCallback(() => fetchWeather(fetchCoords.latitude, fetchCoords.longitude, fetchCoords.name, true), [
+    fetchWeather,
+    fetchCoords,
+  ]);
+
   // Auto-dismiss the location error banner after ~8 seconds; manual dismissal remains available.
   useEffect(() => {
     if (!locationError) return;
@@ -274,6 +284,19 @@ function App() {
     };
   }, []);
 
+  // Regain focus: refetch when the shown observations are stale (>30 min) so a
+  // returning visitor never stares at outdated weather.
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== 'visible' || !weatherData) return;
+      const { current } = weatherData;
+      const observationTime = new Date(`${current.time}Z`).getTime() - ((weatherData.utc_offset_seconds ?? 0) * 1000);
+      if (now - observationTime > 30 * 60 * 1000) void handleRefresh();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, [weatherData, now, handleRefresh]);
+
   const handleLocationSelect = (latitude: number, longitude: number, cityName: string) => {
     setLocationError(null);
     // Target the new coords for the fetch, but don't relabel the committed
@@ -299,9 +322,6 @@ function App() {
     }
   };
 
-  // Retry the requested city even while the last successful city is on screen.
-  const handleRefresh = () => fetchWeather(fetchCoords.latitude, fetchCoords.longitude, fetchCoords.name, true);
-
   const handleShare = async () => {
     try {
       await navigator.clipboard.writeText(window.location.href);
@@ -312,7 +332,7 @@ function App() {
   };
 
   if (loading && !weatherData) return <Loading t={t.loading} />;
-  if (error && !weatherData) return <ErrorDisplay message={error} onRetry={handleRefresh} t={t.errors} />;
+  if (error && !weatherData) return <ErrorDisplay message={error} onRetry={handleRefresh} disabled={refreshing} t={t.errors} />;
   if (!weatherData) return <ErrorDisplay message={t.errors.noData} onRetry={handleRefresh} t={t.errors} />;
 
   const { current } = weatherData;
@@ -403,7 +423,9 @@ const formatPrecip = (mm: number): string => {
                 width: `${1 + (i % 3)}px`,
                 height: `${1 + (i % 3)}px`,
                 opacity: 0.4 + (i % 3) * 0.15,
-                animation: `twinkle ${2 + (i % 4)}s ease-in-out infinite`,
+                ...(prefersReducedMotion
+                  ? {}
+                  : { animation: `twinkle ${2 + (i % 4)}s ease-in-out infinite` }),
               }}
             />
           ))}
@@ -624,7 +646,7 @@ const formatPrecip = (mm: number): string => {
 
           <footer className="text-center mt-12 text-white/60 text-sm">
               <p className="mb-2">
-                {t.footer.attribution} <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" className="underline hover:text-white">{t.footer.openMeteo}</a> • <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="underline hover:text-white">{t.footer.openStreetMap}</a>
+                {t.footer.attribution} <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" className="underline hover:text-white">{t.footer.openMeteo}</a> • {t.footer.geocoding} <a href="https://photon.komoot.io/" target="_blank" rel="noopener noreferrer" className="underline hover:text-white">{t.footer.photon}</a> & <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="underline hover:text-white">{t.footer.openStreetMap}</a>
               </p>
               <button onClick={handleRefresh} className="mt-4 glass-btn px-4 py-2 text-sm font-medium" disabled={refreshing}>
                 {refreshing ? (

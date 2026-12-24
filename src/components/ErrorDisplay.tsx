@@ -3,10 +3,12 @@ import type { Translations } from '../i18n/translations';
 interface ErrorDisplayProps {
   message: string;
   onRetry?: () => void;
+  /** Disables the retry button while a refetch is already in flight. */
+  disabled?: boolean;
   t: Translations['errors'];
 }
 
-export const ErrorDisplay = ({ message, onRetry, t }: ErrorDisplayProps) => {
+export const ErrorDisplay = ({ message, onRetry, t, disabled }: ErrorDisplayProps) => {
   return (
     <div className="flex flex-col items-center justify-center min-h-screen p-6">
       <div className="glass-card p-8 sm:p-12 text-center max-w-md animate-fade-in">
@@ -20,7 +22,9 @@ export const ErrorDisplay = ({ message, onRetry, t }: ErrorDisplayProps) => {
         {onRetry && (
           <button
             onClick={onRetry}
-            className="px-6 py-3 bg-white/20 text-white rounded-2xl font-medium backdrop-blur-sm transition-colors duration-200 hover:bg-white/30"
+            disabled={disabled}
+            aria-busy={disabled || undefined}
+            className="px-6 py-3 bg-white/20 text-white rounded-2xl font-medium backdrop-blur-sm transition-colors duration-200 hover:bg-white/30 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {t.retry}
           </button>

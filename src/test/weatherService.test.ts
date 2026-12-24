@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
+  combineSignals,
   convertTemp,
   parseArchiveDays,
+  WEATHER_FETCH_TIMEOUT_MS,
 } from '../services/weatherService';
 import { classifyWeatherCode } from '../domain/weatherCodes';
 
@@ -67,6 +69,48 @@ describe('classifyWeatherCode', () => {
   it('returns cloudy for unknown codes', () => {
     // Code 4 matches none of the specific ranges, falls through to cloudy.
     expect(classifyWeatherCode(4)).toBe('cloudy');
+  });
+});
+
+// --- combineSignals + fetch timeout (Batch 4.3 item 3) ---
+
+describe('combineSignals', () => {
+  it('aborts when either input signal aborts', () => {
+    const a = new AbortController();
+    const b = new AbortController();
+    const combined = combineSignals(a.signal, b.signal)!;
+    expect(combined.aborted).toBe(false);
+    let aborted = false;
+    combined.addEventListener('abort', () => { aborted = true; });
+    b.abort();
+    expect(combined.aborted).toBe(true);
+    expect(aborted).toBe(true);
+  });
+
+  it('aborts when the caller aborts even if the timeout has not fired', () => {
+    const a = new AbortController();
+    const b = new AbortController();
+    const combined = combineSignals(a.signal, b.signal)!;
+    a.abort();
+    expect(combined.aborted).toBe(true);
+    expect(b.signal.aborted).toBe(false);
+  });
+
+  it('passes through a single signal and returns undefined when none are given', () => {
+    const a = new AbortController();
+    expect(combineSignals(a.signal)).toBe(a.signal);
+    expect(combineSignals()).toBeUndefined();
+    expect(combineSignals(undefined, undefined)).toBeUndefined();
+    // Already-aborted signals are ignored.
+    const dead = new AbortController();
+    dead.abort();
+    expect(combineSignals(dead.signal, a.signal)).toBe(a.signal);
+  });
+});
+
+describe('WEATHER_FETCH_TIMEOUT_MS', () => {
+  it('is ~15 seconds', () => {
+    expect(WEATHER_FETCH_TIMEOUT_MS).toBe(15000);
   });
 });
 

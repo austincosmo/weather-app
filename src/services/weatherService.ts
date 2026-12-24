@@ -60,6 +60,23 @@ const WEATHER_API_BASE = 'https://api.open-meteo.com/v1/forecast';
 const AIR_QUALITY_API_BASE = 'https://air-quality-api.open-meteo.com/v1/air-quality';
 const ARCHIVE_API_BASE = 'https://archive-api.open-meteo.com/v1/archive';
 
+// The app abandons a weather fetch that stalls for too long (~15s). The
+// timeout signal is combined with any caller-supplied signal so a manual
+// abort (new location/unit change) still wins.
+export const WEATHER_FETCH_TIMEOUT_MS = 15000;
+
+/** Combine multiple AbortSignals into one that aborts when any of them aborts.
+ *  Used to race the fetch timeout against the caller's AbortController. */
+export const combineSignals = (...signals: (AbortSignal | undefined)[]): AbortSignal | undefined => {
+  const active = signals.filter((s): s is AbortSignal => !!s && !s.aborted);
+  if (active.length === 0) return undefined;
+  if (active.length === 1) return active[0];
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  for (const signal of active) signal.addEventListener('abort', onAbort, { once: true });
+  return controller.signal;
+};
+
 // The forecast endpoint already requests every daily variable the Past 10 Days
 // tab needs (weather_code, temperature_2m_max, temperature_2m_min,
 // precipitation_sum). past_days=10 appends the 10 days before today.
@@ -152,7 +169,10 @@ export const getWeatherData = async (
     wind_speed_unit: METRIC_WIND_UNIT,
   });
 
-  const weatherResponse = await fetch(`${WEATHER_API_BASE}?${params}`, { signal });
+  // Combine the caller's signal with a ~15s timeout so a stalled forecast
+  // endpoint cannot hang the request forever.
+  const fetchSignal = combineSignals(signal, AbortSignal.timeout(WEATHER_FETCH_TIMEOUT_MS));
+  const weatherResponse = await fetch(`${WEATHER_API_BASE}?${params}`, { signal: fetchSignal });
   if (!weatherResponse.ok) {
     throw new Error('Failed to fetch weather data');
   }

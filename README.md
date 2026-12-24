@@ -23,7 +23,7 @@ A beautiful, modern weather forecast application built with React, TypeScript, T
 - **Styling**: Tailwind CSS with custom glassmorphism effects
 - **Package Manager**: pnpm
 - **Weather API**: [Open-Meteo](https://open-meteo.com/) forecast + ERA5 archive APIs - free, no key
-- **Geocoding**: Open-Meteo Geocoding API (autocomplete); Nominatim only for single reverse-geocode lookups ("my location")
+- **Geocoding**: Photon (Komoot) for city-search autocomplete, with Open-Meteo Geocoding API as fallback; Nominatim only for single reverse-geocode lookups ("my location")
 
 ## Installation 📦
 
@@ -69,7 +69,7 @@ weather-app/
 │   ├── components/
 │   │   ├── HourlyForecast.tsx    # 24-hour forecast chart
 │   │   ├── DailyForecast.tsx     # 7-day forecast
-│   │   ├── LocationSearch.tsx    # City autocomplete (Open-Meteo geocoding)
+│   │   ├── LocationSearch.tsx    # City autocomplete (Photon primary, Open-Meteo fallback)
 │   │   ├── WeatherIcon.tsx       # Animated condition icons
 │   │   ├── CityPhoto.tsx         # City photo card
 │   │   ├── Loading.tsx           # Loading state component
@@ -170,6 +170,7 @@ Custom CSS classes are defined in `src/index.css`:
 ## Privacy 🔒
 
 - Coordinates are sent to Open-Meteo (weather data), Open-Meteo/Nominatim (geocoding) and Wikimedia (city photos) solely to fetch data; nothing is tied to an account.
+- City search is served by Photon (Komoot) with Open-Meteo as fallback; geocoding resolves only the place you search for and is never tied to an account. Map data: © OpenStreetMap contributors.
 - Preferences (language, temperature unit, last location) are stored in your browser's localStorage only; they are never transmitted.
 - No accounts, no cookies, no tracking or analytics.
 - Shared links contain only rounded coordinates (2 decimals), language and unit — no precise location is exposed in the URL.
@@ -183,6 +184,7 @@ This project is open source and available under the MIT License.
 - Weather data provided by [Open-Meteo](https://open-meteo.com/)
 - Geocoding by [OpenStreetMap Nominatim](https://nominatim.openstreetmap.org/)
 - City photos: [Wikimedia Commons](https://commons.wikimedia.org/) (curated static photos for major cities; others fall back to the city-photo proxy). Per-card credit "Photo: Wikimedia Commons" is shown on the photo card when no per-photo credit is available in the repo.
+- Geocoding: [Photon (Komoot)](https://photon.komoot.io/) (primary) with [Open-Meteo](https://open-meteo.com/) geocoding as fallback; [OpenStreetMap](https://www.openstreetmap.org/) data via Nominatim for reverse lookups ("my location").
 - Built with [React](https://react.dev/) and [Vite](https://vitejs.dev/)
 - Styled with [Tailwind CSS](https://tailwindcss.com/)
 
