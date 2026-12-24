@@ -11,7 +11,7 @@ const RASTER_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gi
 // Only lead images served from Wikimedia uploads are acceptable: a freshly
 // resolved URL is validated against this host before any redirect or CN
 // byte-serving, so a Wikipedia page or foreign host can never leak through.
-const UPLOAD_HOST = 'upload.wikimedia.org';
+const UPLOAD_HOSTS = new Set(['upload.wikimedia.org', 'thumb.wikimedia.org']);
 
 // Referer allowlist (Batch 4.3b item 1): the main gate against bot
 // hammering. The five hosts are the sites that embed this proxy; localhost
@@ -53,7 +53,7 @@ const URL_LIKE = /:\/\//i;
 
 const isWikimediaUpload = (url) => {
   try {
-    return new URL(url).hostname === UPLOAD_HOST;
+    return UPLOAD_HOSTS.has(new URL(url).hostname);
   } catch {
     return false;
   }
