@@ -39,6 +39,8 @@ const imageResponse = () =>
 
 const context = { waitUntil: vi.fn() };
 
+const parisName = 'https://city-photo.internal/?name=Paris';
+
 const request = (url: string, referer: string | null, country?: string): FakeRequest => {
   const headers: Record<string, string> = {};
   if (referer) headers.referer = referer;
@@ -125,6 +127,7 @@ describe('Strict name validation (Batch 4.3b item 2)', () => {
     'San Jose, California, United States',
     'Stratford-upon-Avon',
     "L'Hospitalet de Llobregat",
+    "L’Hospitalet de Llobregat", // Unicode apostrophe ’ is accepted
   ])('allows %s', async (name) => {
     fetchMock.mockImplementation(async () => jsonResponse({}));
     const res = await onRequestGet({
@@ -145,6 +148,9 @@ describe('Strict name validation (Batch 4.3b item 2)', () => {
     'a'.repeat(101),
     'a,b,c,d,e,f',
     'Paris\u0001',
+    'Paris,,France',      // empty segment
+    '.,-',                // pure punctuation, no letter
+    "''",                 // pure punctuation, no letter
   ])('rejects %j => 400, upstream never called', async (name) => {
     const res = await onRequestGet({
       request: request(
@@ -175,7 +181,9 @@ describe('Normalization for cache key (Batch 4.3b item 3)', () => {
       ),
       ...context,
     });
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    // First call: titled + search (no bare-city fallback when a region is
+    // given). The second is a cache hit, so no additional upstream call.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     await onRequestGet({
       request: request(
         'https://city-photo.internal/?name=beijing%2Cchina',
@@ -183,9 +191,7 @@ describe('Normalization for cache key (Batch 4.3b item 3)', () => {
       ),
       ...context,
     });
-    // First call resolved and cached a negative; the second is a cache hit,
-    // so no additional upstream call is made.
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -247,8 +253,8 @@ describe('CN bytes response (Batch 4.3b item 5)', () => {
 
 describe('Upstream lookup cap (Batch 4.3b item 6)', () => {
   it('makes at most 4 Wikipedia lookups per uncached name', async () => {
-    // CJK name: en title, en title(first segment), en search, zh title;
-    // the 5th lookup (zh search) must be skipped.
+    // CJK name with region: en title, en search, zh title, zh search;
+    // no bare-city fallback when a region is given, so exactly 4 lookups.
     fetchMock.mockImplementation(async () => jsonResponse({}));
     await onRequestGet({
       request: request(
@@ -258,5 +264,110 @@ describe('Upstream lookup cap (Batch 4.3b item 6)', () => {
       ...context,
     });
     expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('Error classification (Batch 4.4 item 3)', () => {
+  it('upstream 5xx while resolving => 502, max-age=60, NOT a 6h negative cache', async () => {
+    fetchMock.mockImplementation(async () =>
+      new Response(JSON.stringify({ query: { pages: {} } }), { status: 500 }),
+    );
+    const res = await onRequestGet({
+      request: request(parisName, 'https://weather.digitalenergy.work/', 'US'),
+      ...context,
+    });
+    expect(res.status).toBe(502);
+    expect(res.headers.get('cache-control')).toBe('public, max-age=60');
+    // Not negative-cached: store stays empty.
+    expect(store.size).toBe(0);
+  });
+
+  it('upstream timeout while resolving => 502, max-age=60', async () => {
+    // Simulate a stalled upstream that aborts on timeout.
+    fetchMock.mockImplementation(async () => {
+      throw new Error('AbortError: The operation aborted.');
+    });
+    const res = await onRequestGet({
+      request: request(parisName, 'https://weather.digitalenergy.work/', 'US'),
+      ...context,
+    });
+    expect(res.status).toBe(502);
+    expect(res.headers.get('cache-control')).toBe('public, max-age=60');
+    expect(store.size).toBe(0);
+  });
+
+  it('network error while resolving => 502, max-age=60', async () => {
+    fetchMock.mockRejectedValue(new Error('network down'));
+    const res = await onRequestGet({
+      request: request(parisName, 'https://weather.digitalenergy.work/', 'US'),
+      ...context,
+    });
+    expect(res.status).toBe(502);
+    expect(res.headers.get('cache-control')).toBe('public, max-age=60');
+    expect(store.size).toBe(0);
+  });
+
+  it('confirmed no-photo still => 404 cached 6h (not 502)', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse({}));
+    const res = await onRequestGet({
+      request: request(
+        'https://city-photo.internal/?name=Nowheresville',
+        'https://weather.digitalenergy.work/',
+        'US',
+      ),
+      ...context,
+    });
+    expect(res.status).toBe(404);
+    expect(res.headers.get('cache-control')).toBe('public, max-age=21600');
+    expect(res.headers.get('x-negative')).toBe('1');
+  });
+});
+
+describe('CN image byte serving (Batch 4.4 item 3 + 4)', () => {
+  it('upstream 5xx while fetching image bytes => 502, max-age=60', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ '1': { thumbnail: { source: SOURCE_URL } } }))
+      .mockResolvedValueOnce(new Response(null, { status: 500 }));
+    const res = await onRequestGet({
+      request: request(parisName, 'https://weather.digitalenergy.work/', 'CN'),
+      ...context,
+    });
+    expect(res.status).toBe(502);
+    expect(res.headers.get('cache-control')).toBe('public, max-age=60');
+  });
+
+  it('network error while fetching image bytes => 502, max-age=60', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ '1': { thumbnail: { source: SOURCE_URL } } }))
+      .mockRejectedValue(new Error('network down'));
+    const res = await onRequestGet({
+      request: request(parisName, 'https://weather.digitalenergy.work/', 'CN'),
+      ...context,
+    });
+    expect(res.status).toBe(502);
+    expect(res.headers.get('cache-control')).toBe('public, max-age=60');
+  });
+});
+
+describe('Cache-hit redirect (Batch 4.4 item 5 P2)', () => {
+  it('cache-hit 302 returns the same Cache-Control as the first response', async () => {
+    fetchMock.mockImplementation(async () =>
+      jsonResponse({ '1': { thumbnail: { source: SOURCE_URL } } }),
+    );
+    const first = await onRequestGet({
+      request: request(parisName, 'https://weather.digitalenergy.work/', 'US'),
+      ...context,
+    });
+    expect(first.status).toBe(302);
+    expect(first.headers.get('cache-control')).toBe('public, max-age=604800');
+
+    // Cache hit: no additional upstream call, same Cache-Control as first.
+    const second = await onRequestGet({
+      request: request(parisName, 'https://weather.digitalenergy.work/', 'US'),
+      ...context,
+    });
+    expect(second.status).toBe(302);
+    expect(second.headers.get('cache-control')).toBe(first.headers.get('cache-control'));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

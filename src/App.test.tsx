@@ -198,6 +198,49 @@ describe('App', () => {
     vi.useRealTimers();
   });
 
+  // Item 2: background 1h regression — regaining visibility after an hour in
+  // the background refetches stale data (Date.now() read inside the handler).
+  it('refetches on visibility regain after 1 hour in the background', async () => {
+    try {
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    } catch { /* jsdom already exposes visibilityState */ }
+
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-22T22:00:00Z'));
+
+    const forecastUrls: string[] = [];
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/air-quality')) {
+        return new Response(JSON.stringify({ current: { us_aqi: 1, pm2_5: 5 } }));
+      }
+      if (url.includes('/v1/forecast')) forecastUrls.push(url);
+      return new Response(JSON.stringify(weatherData));
+    });
+
+    render(<App />);
+    await act(async () => {
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    });
+    expect(screen.getByRole('heading', { name: 'San Jose' })).toBeTruthy();
+    const initial = forecastUrls.length;
+    expect(initial).toBeGreaterThanOrEqual(1);
+
+    // Tab hidden for an hour: advance the clock without any visibility events.
+    act(() => vi.advanceTimersByTime(60 * 60 * 1000));
+    await act(async () => {
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+
+    document.dispatchEvent(new Event('visibilitychange'));
+    await act(async () => {
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+    expect(forecastUrls.length).toBe(initial + 1);
+
+    vi.useRealTimers();
+  });
+
   const mockMatchMedia = (matches: boolean) => {
     const originalMatchMedia = window.matchMedia;
     Object.defineProperty(window, 'matchMedia', {

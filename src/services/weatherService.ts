@@ -133,6 +133,11 @@ export const getWeatherData = async (
   // Always fetch metric; the unit parameter is accepted for API compatibility
   // but conversion happens at render time (B2-04).
   void _temperatureUnit;
+  // An already-aborted caller signal means the request is obsolete: reject
+  // immediately without touching the network.
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException('The operation was aborted.', 'AbortError'));
+  }
   const params = new URLSearchParams({
     latitude: latitude.toString(),
     longitude: longitude.toString(),

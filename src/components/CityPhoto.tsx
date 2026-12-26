@@ -20,6 +20,19 @@ interface CityPhotoProps {
 export const CityPhoto = ({ city, credit, onShownChange }: CityPhotoProps) => {
   const [loaded, setLoaded] = useState(false);
   const [visible, setVisible] = useState(true);
+  // Respect prefers-reduced-motion: the CSS `animate-pulse` class cannot be
+  // overridden by the media query, so gate it here and listen live.
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(() => {
+    if (typeof matchMedia === 'undefined') return false;
+    return matchMedia('(prefers-reduced-motion: reduce)').matches;
+  });
+  useEffect(() => {
+    if (typeof matchMedia === 'undefined') return;
+    const mql = matchMedia('(prefers-reduced-motion: reduce)');
+    const handler = () => setPrefersReducedMotion(mql.matches);
+    mql.addEventListener('change', handler);
+    return () => mql.removeEventListener('change', handler);
+  }, []);
   const photoName = photoCityName(city);
   const slug = citySlug(photoName);
   const [src, setSrc] = useState(
@@ -36,7 +49,7 @@ export const CityPhoto = ({ city, credit, onShownChange }: CityPhotoProps) => {
 
   return (
     <div className="relative w-full h-full min-h-[160px] lg:min-h-[200px] rounded-3xl border border-white/25 bg-white/10 overflow-hidden">
-      {!loaded && (
+      {!loaded && !prefersReducedMotion && (
         <div className="absolute inset-0 bg-white/15 backdrop-blur-sm animate-pulse" aria-hidden="true" />
       )}
       <img

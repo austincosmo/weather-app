@@ -1,7 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   combineSignals,
   convertTemp,
+  getWeatherData,
   parseArchiveDays,
   WEATHER_FETCH_TIMEOUT_MS,
 } from '../services/weatherService';
@@ -105,6 +106,23 @@ describe('combineSignals', () => {
     const dead = new AbortController();
     dead.abort();
     expect(combineSignals(dead.signal, a.signal)).toBe(a.signal);
+  });
+});
+
+describe('getWeatherData abort', () => {
+  it('rejects immediately when the caller signal is already aborted, without fetching', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const controller = new AbortController();
+      controller.abort();
+      await expect(
+        getWeatherData(37.3382, -121.8863, 'celsius', controller.signal),
+      ).rejects.toThrow();
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

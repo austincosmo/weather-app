@@ -48,7 +48,7 @@ const NON_PHOTO_KEYWORDS = [
 const MIN_NAME_LENGTH = 2;
 const MAX_NAME_LENGTH = 100;
 const MAX_NAME_SEGMENTS = 5;
-const VALID_NAME_CHARS = /^[\p{L}\p{M}\s,'().-]+$/u;
+const VALID_NAME_CHARS = /^[\p{L}\p{M}\s,'().\u2019-]+$/u;
 const URL_LIKE = /:\/\//i;
 
 const isWikimediaUpload = (url) => {
@@ -61,9 +61,13 @@ const isWikimediaUpload = (url) => {
 
 const isNonPhotoLeadImage = (url) => {
   const lower = (url ?? '').toLowerCase();
-  if (NON_PHOTO_KEYWORDS.some((keyword) => lower.includes(keyword))) return true;
-  // Reject SVG originals explicitly.
-  return /\.svg(?:[?#]|$)/i.test(lower);
+  // Normalize underscores and percent-encoded spaces so keyword matching
+  // catches "Location_map_of_X", "Flag_of_Y", "Location%20map%20of%20Z".
+  const flat = lower.replace(/_/g, ' ').replace(/%20/g, ' ');
+  if (NON_PHOTO_KEYWORDS.some((keyword) => flat.includes(keyword))) return true;
+  // Reject SVG originals/thumbnails in any form: a bare ".svg" extension,
+  // ".svg.png" thumbnails, or ".svg?query".
+  return /\.svg(?:[?#]|$|\.)/i.test(lower);
 };
 
 // NFC-normalize, trim, collapse internal whitespace, remove spaces around
@@ -80,9 +84,15 @@ const cacheKeyName = (name) => normalizeName(name);
 
 const validateName = (name) => {
   if (name.length < MIN_NAME_LENGTH || name.length > MAX_NAME_LENGTH) return false;
-  if (name.split(',').length > MAX_NAME_SEGMENTS) return false;
+  const segments = name.split(',');
+  if (segments.length > MAX_NAME_SEGMENTS) return false;
+  // Reject empty segments ("Paris,,France") and pure punctuation (a name must
+  // contain at least one letter/mark). Control characters are excluded by the
+  // allow-list above.
+  if (segments.some((seg) => !seg.trim())) return false;
   if (!VALID_NAME_CHARS.test(name)) return false;
   if (URL_LIKE.test(name)) return false;
+  if (!/[\p{L}\p{M}]/u.test(name)) return false;
   return true;
 };
 
@@ -106,6 +116,40 @@ async function fetchJson(url) {
   return r.json();
 }
 
+// Fetch an upstream image and read its body as a stream. The timeout covers
+// the whole operation (headers + body read) so a stalled body cannot hang us.
+// Bytes are counted cumulatively and the read aborts once they exceed MAX_BYTES.
+async function fetchImage(url) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { headers: UA, signal: controller.signal });
+    if (!res.ok) throw new Error(`upstream ${res.status}`);
+    const ctype = res.headers.get('content-type') ?? '';
+    if (!RASTER_MIMES.has(ctype)) throw new Error('bad image');
+    const reader = res.body?.getReader();
+    if (!reader) throw new Error('no body');
+    const chunks = [];
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_BYTES) throw new Error('image too large');
+      chunks.push(value);
+    }
+    const body = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      body.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return { body, ctype };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function lookupTitle(titles, base = 'https://en.wikipedia.org/w/api.php') {
   const q = new URLSearchParams({
     action: 'query', titles, prop: 'pageimages', format: 'json', pithumbsize: '800',
@@ -127,16 +171,37 @@ async function lookupSearch(name, base = 'https://en.wikipedia.org/w/api.php') {
   const pages = Object.values(data?.query?.pages ?? {}).sort(
     (a, b) => (a.index ?? 99) - (b.index ?? 99),
   );
-  const city = name.split(',')[0].trim().toLowerCase();
-  for (const page of pages) {
+  // Keep the region/country segments in the search context: "Paris, France"
+  // must not be reduced to bare "Paris" and prefer "Paris, Texas".
+  const segments = name.split(',').map((s) => s.trim()).filter(Boolean);
+  const city = segments[0]?.toLowerCase() ?? '';
+  const region = segments.slice(1).join(' ').toLowerCase();
+
+  const isUsable = (page) => {
     const source = page?.thumbnail?.source;
-    if (source && isWikimediaUpload(source) && !isNonPhotoLeadImage(source) && (page.title ?? '').toLowerCase().startsWith(city)) {
-      return source;
-    }
+    return Boolean(source && isWikimediaUpload(source) && !isNonPhotoLeadImage(source));
+  };
+
+  // 1. Exact title/region match preferred.
+  for (const page of pages) {
+    if (!isUsable(page)) continue;
+    const t = (page.title ?? '').toLowerCase();
+    if (t === city || (region && t === city + ', ' + region)) return page.thumbnail.source;
   }
+  // 2. Title starts with the city and preserves region context when a region
+  //    was given. Never fall back to bare-city when a region is given.
   for (const page of pages) {
-    const source = page?.thumbnail?.source;
-    if (source && isWikimediaUpload(source) && !isNonPhotoLeadImage(source)) return source;
+    if (!isUsable(page)) continue;
+    const t = (page.title ?? '').toLowerCase();
+    if (!t.startsWith(city)) continue;
+    if (region && !t.includes(region)) continue;
+    return page.thumbnail.source;
+  }
+  // 3. No region given: any usable photo.
+  if (!region) {
+    for (const page of pages) {
+      if (isUsable(page)) return page.thumbnail.source;
+    }
   }
   return null;
 }
@@ -163,8 +228,13 @@ async function resolve(name) {
 
   let url = await titled(normalized);
   if (!url) {
-    const before = normalized.split(',')[0].trim();
-    if (before && before !== normalized) url = await titled(before);
+    // Never fall back to the bare city when a region/country was given: that
+    // can resurrect a wrong-city match (e.g. "Paris, Texas" for "Paris, France").
+    const segments = normalized.split(',').map((s) => s.trim()).filter(Boolean);
+    if (segments.length <= 1) {
+      const before = segments[0] ?? '';
+      if (before && before !== normalized) url = await titled(before);
+    }
   }
   if (!url) url = await searched(normalized);
   // CJK names also try Chinese Wikipedia, whose lead images fit CJK cities better.
@@ -229,7 +299,9 @@ export async function onRequestGet(context) {
         if (cached.status === 200) return cached;
         // CN reached a non-CN stub: fall through to fetch bytes from sourceUrl.
       } else {
-        return Response.redirect(sourceUrl, 302);
+        // Cache-hit 302: serve the cached stub as-is so the client receives the
+        // same Cache-Control as the first response (item 5 P2).
+        return cached;
       }
     }
     // Cached source URL invalid or CN needs bytes: re-resolve / fetch below.
@@ -240,13 +312,22 @@ export async function onRequestGet(context) {
   }
 
   if (!sourceUrl) {
+    let resolveError = null;
     try {
       sourceUrl = await resolve(name);
-    } catch {
-      sourceUrl = null;
+    } catch (err) {
+      // Upstream 5xx / timeout / network while resolving.
+      resolveError = err;
     }
     if (!sourceUrl) {
-      // Negative-cache 404 with a long TTL so repeat hammering is free.
+      if (resolveError) {
+        // Upstream error => 502 with a short cache, NOT a 6h negative cache.
+        return new Response('upstream error', {
+          status: 502,
+          headers: { 'Cache-Control': 'public, max-age=60' },
+        });
+      }
+      // Confirmed no-photo => 404 cached 6h.
       const negative = new Response('no photo', {
         status: 404,
         headers: { 'Cache-Control': 'public, max-age=21600', 'x-negative': '1' },
@@ -273,21 +354,7 @@ export async function onRequestGet(context) {
 
   // CN visitors: serve image bytes, validating MIME allowlist and size.
   try {
-    const img = await fetchWithTimeout(sourceUrl, { headers: UA });
-    if (!img.ok) return new Response('upstream error', { status: 502 });
-
-    // Content-length early reject before buffering.
-    const contentLength = img.headers.get('content-length');
-    if (contentLength !== null && Number(contentLength) > MAX_BYTES) {
-      return new Response('image too large', { status: 502 });
-    }
-
-    const ctype = img.headers.get('content-type') ?? '';
-    if (!RASTER_MIMES.has(ctype)) return new Response('bad image', { status: 502 });
-
-    const body = await img.arrayBuffer();
-    if (body.byteLength > MAX_BYTES) return new Response('image too large', { status: 502 });
-
+    const { body, ctype } = await fetchImage(sourceUrl);
     const response = new Response(body, {
       headers: {
         'Content-Type': ctype,
@@ -299,6 +366,11 @@ export async function onRequestGet(context) {
     context.waitUntil(cache.put(cacheKey, response.clone()));
     return response;
   } catch {
-    return new Response('upstream error', { status: 502 });
+    // Upstream 5xx / timeout / network while fetching image bytes => 502 with
+    // a short cache, NOT a 6h negative cache.
+    return new Response('upstream error', {
+      status: 502,
+      headers: { 'Cache-Control': 'public, max-age=60' },
+    });
   }
 }

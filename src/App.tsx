@@ -88,9 +88,19 @@ function App() {
   const [photoShown, setPhotoShown] = useState(true);
   const [copiedAt, setCopiedAt] = useState<number | null>(null);
   // Respect prefers-reduced-motion: the CSS media query cannot override the
-  // inline `animation` style, so gate it here too.
-  const prefersReducedMotion =
-    typeof matchMedia !== 'undefined' && Boolean(matchMedia('(prefers-reduced-motion: reduce)').matches);
+  // inline `animation` style, so gate it here too. Listen live so the UI
+  // updates when the user toggles reduce motion without reloading.
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(() => {
+    if (typeof matchMedia === 'undefined') return false;
+    return Boolean(matchMedia('(prefers-reduced-motion: reduce)').matches);
+  });
+  useEffect(() => {
+    if (typeof matchMedia === 'undefined') return;
+    const mql = matchMedia('(prefers-reduced-motion: reduce)');
+    const handler = () => setPrefersReducedMotion(mql.matches);
+    mql.addEventListener('change', handler);
+    return () => mql.removeEventListener('change', handler);
+  }, []);
 
   // Format a location-local ISO time (HH:mm) without applying the browser's
   // timezone offset via new Date(...).toLocaleTimeString.
@@ -285,17 +295,21 @@ function App() {
   }, []);
 
   // Regain focus: refetch when the shown observations are stale (>30 min) so a
-  // returning visitor never stares at outdated weather.
+  // returning visitor never stares at outdated weather. Read Date.now() inside
+  // the handler (not from a stale closure) and refresh `now` so the staleness
+  // badge stays accurate even if the tab was left open for a long time.
   useEffect(() => {
     const onVisibilityChange = () => {
       if (document.visibilityState !== 'visible' || !weatherData) return;
+      const now = Date.now();
+      setNow(now);
       const { current } = weatherData;
       const observationTime = new Date(`${current.time}Z`).getTime() - ((weatherData.utc_offset_seconds ?? 0) * 1000);
       if (now - observationTime > 30 * 60 * 1000) void handleRefresh();
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
-  }, [weatherData, now, handleRefresh]);
+  }, [weatherData, handleRefresh]);
 
   const handleLocationSelect = (latitude: number, longitude: number, cityName: string) => {
     setLocationError(null);
